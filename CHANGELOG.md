@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.2.5 Under development
 
+- fix: remove the redundant previous tag `null` check in `MailPanel` reported by PHPStan `2.4`.
+
 ## 0.2.4 December 09, 2026
 
 - chore: update `.gitattributes` and `.gitignore` for improved file handling and exclusions.
