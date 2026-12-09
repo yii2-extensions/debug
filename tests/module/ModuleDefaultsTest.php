@@ -226,10 +226,9 @@ final class ModuleDefaultsTest extends ModuleTestCase
             $module->controllerNamespace,
             'Module::controllerNamespace must default to the Yii debug controllers namespace.'
         );
-        self::assertSame(
-            'yii\\debug\\controllers',
+        self::assertNull(
             $module->actionNamespace,
-            'Module::actionNamespace must default to the Yii debug controllers namespace.'
+            "Standalone action discovery is opt-in: 'actionNamespace' must stay 'null'.",
         );
     }
 }
