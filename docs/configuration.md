@@ -63,8 +63,8 @@ $config['modules']['debug']['skipCommands'] = [...\yii\debug\Module::DEFAULT_SKI
   option an alias stands for. A positional argument is redacted when the policy denies the name of the action parameter
   that receives it. A secret passed to a parameter with an ordinary name stays visible; add that name to
   `sensitiveKeys`. `key=value` fragments in the remaining values are redacted as in other diagnostic text.
-- The process environment, `$_SERVER` and the command output are not captured. An uncaught exception is stored with
-  its class, message, origin and stack frames, without the stack-trace text PHP renders, because that text repeats the
+- The process environment, `$_SERVER` and the command output are not captured. An uncaught exception is stored with its
+  class, message, origin and stack frames, without the stack-trace text PHP renders, because that text repeats the
   arguments of every call.
 - The exit code is the action's return value, or `1` when an uncaught exception ends the command. A command that stops
   the process itself, through `exit()` or `Yii::$app->end()`, is recorded with the status the response holds, which is

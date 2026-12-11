@@ -90,13 +90,13 @@ Do not "fix" these; they are contracts of the installed package:
   under RoadRunner or FrankenPHP worker mode), Request reads its variables from that request and its response headers
   from the Yii response; it lists neither cookies the bridge sends nor headers PHP adds. Classic SAPIs read the
   superglobals and `headers_list()`.
-- A console run is stored under the `CONSOLE` method and marked in the Console column of History, whose filter
-  separates console runs from Web requests; its Method cell stays empty, its exit code is the status and the user
-  running it is in the IP column. The Console panel follows the Request layout. The command line is rebuilt from the
-  parsed route, arguments and options, redacted by option and parameter name; a positional secret received by a
-  parameter with an ordinary name stays visible. The environment, the command output and the stack-trace text of an
-  uncaught exception are never stored. `exit()` and `Yii::$app->end()` inside a command are recorded with the response
-  status, and `help`, `serve`, `queue/listen`, `queue/run` and the debugger's own routes are not captured by default.
+- A console run is stored under the `CONSOLE` method and marked in the Console column of History, whose filter separates
+  console runs from Web requests; its Method cell stays empty, its exit code is the status and the user running it is in
+  the IP column. The Console panel follows the Request layout. The command line is rebuilt from the parsed route,
+  arguments and options, redacted by option and parameter name; a positional secret received by a parameter with an
+  ordinary name stays visible. The environment, the command output and the stack-trace text of an uncaught exception are
+  never stored. `exit()` and `Yii::$app->end()` inside a command are recorded with the response status, and `help`,
+  `serve`, `queue/listen`, `queue/run` and the debugger's own routes are not captured by default.
 
 For upgrades from 0.1, use the migration guide: Yii 22 is required, old captures are incompatible, Timeline is part of
 Profiling, provider registrations changed and controller-coupled actions use the current module APIs. Remove only
