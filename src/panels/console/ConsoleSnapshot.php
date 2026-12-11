@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+namespace yii\debug\panels\console;
+
+use PHPForge\Debug\Storage\{DebugArray, ExceptionSnapshot, HydrationException, Json, PanelSnapshot, Payload};
+use SensitiveParameter;
+use Throwable;
+
+/**
+ * Represents one captured console command: its identity, its redacted input, and how it ended.
+ *
+ * The capture never holds the process environment, the server variables, or the command output.
+ */
+final readonly class ConsoleSnapshot implements PanelSnapshot
+{
+    /**
+     * Creates the snapshot from already captured values.
+     *
+     * @param string $command Name or route of the command that ran.
+     * @param string $commandLine Redacted command line, the same text the History grid shows.
+     * @param string|null $handler Controller method or class handling the command, or `null` when the capture names
+     * none.
+     * @param DebugArray $arguments Redacted arguments keyed by name.
+     * @param DebugArray $options Redacted options keyed by name.
+     * @param int $exitCode Exit code the command returned.
+     * @param ExceptionSnapshot|null $exception Exception that ended the command, or `null` when there was none.
+     * @param string $workingDirectory Directory the command ran in, or `''` when it could not be read.
+     */
+    public function __construct(
+        public string $command,
+        public string $commandLine,
+        public string|null $handler,
+        private DebugArray $arguments,
+        private DebugArray $options,
+        public int $exitCode,
+        public ExceptionSnapshot|null $exception,
+        public string $workingDirectory,
+    ) {}
+
+    /**
+     * Returns the redacted arguments as display-safe values.
+     *
+     * @return array<array-key, mixed> Arguments keyed by name.
+     */
+    public function arguments(): array
+    {
+        return $this->arguments->values();
+    }
+
+    /**
+     * Captures the command values in a JSON-safe snapshot.
+     *
+     * Strings that are not valid UTF-8 are stored as their base64 representation. The exception keeps its class,
+     * message, origin, and stack frames, but not the stack-trace text PHP renders, because that text repeats the
+     * arguments of every call, such as a secret passed as a positional argument.
+     *
+     * @param string $command Name or route of the command that ran.
+     * @param string $commandLine Redacted command line.
+     * @param string|null $handler Controller method or class handling the command, or `null` when there is none.
+     * @param array<array-key, mixed> $arguments Redacted arguments keyed by name.
+     * @param array<array-key, mixed> $options Redacted options keyed by name.
+     * @param int $exitCode Exit code the command returned.
+     * @param Throwable|null $exception Exception that ended the command, or `null` when there was none.
+     * @param string $workingDirectory Directory the command ran in.
+     *
+     * @return self Snapshot holding the captured values.
+     */
+    public static function capture(
+        string $command,
+        string $commandLine,
+        string|null $handler,
+        #[SensitiveParameter]
+        array $arguments,
+        #[SensitiveParameter]
+        array $options,
+        int $exitCode,
+        #[SensitiveParameter]
+        Throwable|null $exception,
+        string $workingDirectory,
+    ): self {
+        return new self(
+            Json::safeString($command),
+            Json::safeString($commandLine),
+            $handler === null ? null : Json::safeString($handler),
+            DebugArray::capture($arguments),
+            DebugArray::capture($options),
+            $exitCode,
+            $exception === null ? null : self::exception($exception),
+            Json::safeString($workingDirectory),
+        );
+    }
+
+    /**
+     * Hydrates the snapshot from decoded JSON data.
+     *
+     * @param mixed $data Decoded Console panel payload.
+     * @param string $path Payload path used in hydration errors.
+     *
+     * @throws HydrationException when the payload does not match the snapshot schema.
+     *
+     * @return self Hydrated snapshot.
+     */
+    public static function fromArray(mixed $data, string $path = '$.panels.console'): self
+    {
+        $payload = Payload::object($data, $path)
+            ->shape(
+                [
+                    'command',
+                    'commandLine',
+                    'handler',
+                    'arguments',
+                    'options',
+                    'exitCode',
+                    'exception',
+                    'workingDirectory',
+                ],
+            );
+
+        $exception = $payload->raw('exception');
+
+        return new self(
+            $payload->string('command'),
+            $payload->string('commandLine'),
+            $payload->nullableString('handler'),
+            $payload->debugArray('arguments'),
+            $payload->debugArray('options'),
+            $payload->int('exitCode'),
+            $exception === null ? null : ExceptionSnapshot::fromArray($exception, "{$path}.exception"),
+            $payload->string('workingDirectory'),
+        );
+    }
+
+    /**
+     * Returns the snapshot for JSON serialization; `exception` is `null` when the command threw none.
+     *
+     * @return array<string, mixed> Serialized snapshot fields.
+     */
+    public function jsonSerialize(): array
+    {
+        return [
+            'command' => $this->command,
+            'commandLine' => $this->commandLine,
+            'handler' => $this->handler,
+            'arguments' => $this->arguments->jsonSerialize(),
+            'options' => $this->options->jsonSerialize(),
+            'exitCode' => $this->exitCode,
+            'exception' => $this->exception?->jsonSerialize(),
+            'workingDirectory' => $this->workingDirectory,
+        ];
+    }
+
+    /**
+     * Returns the redacted options as display-safe values.
+     *
+     * @return array<array-key, mixed> Options keyed by name.
+     */
+    public function options(): array
+    {
+        return $this->options->values();
+    }
+
+    /**
+     * Captures an exception and its previous chain without the stack-trace text.
+     *
+     * @param Throwable $exception Exception that ended the command.
+     *
+     * @return ExceptionSnapshot Exception whose text is its class and message alone.
+     */
+    private static function exception(#[SensitiveParameter] Throwable $exception): ExceptionSnapshot
+    {
+        return ExceptionSnapshot::fromArray(self::withoutTraceText(ExceptionSnapshot::fromThrowable($exception)));
+    }
+
+    /**
+     * Serializes an exception snapshot, replacing the text of every exception in the chain by its class and message.
+     *
+     * @param ExceptionSnapshot $exception Captured exception.
+     *
+     * @return array<string, mixed> Serialized exception chain.
+     */
+    private static function withoutTraceText(ExceptionSnapshot $exception): array
+    {
+        $previous = $exception->getPrevious();
+
+        return [
+            ...$exception->jsonSerialize(),
+            'toString' => "{$exception->getClass()}: {$exception->getMessage()}",
+            'previous' => $previous === null ? null : self::withoutTraceText($previous),
+        ];
+    }
+}

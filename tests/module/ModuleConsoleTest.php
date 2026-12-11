@@ -1,0 +1,305 @@
+<?php
+
+declare(strict_types=1);
+
+namespace yii\debug\tests\module;
+
+use PHPForge\Debug\CollectorInterface;
+use PHPUnit\Framework\Attributes\{DataProviderExternal, Group};
+use Psr\EventDispatcher\EventDispatcherInterface;
+use Yii;
+use yii\base\Application;
+use yii\console\{Request, UnknownCommandException};
+use yii\debug\collectors\ConsoleCollector;
+use yii\debug\Module;
+use yii\debug\tests\provider\ModuleConsoleProvider;
+use yii\debug\tests\support\stub\dispatcher\SetterComponent;
+use yii\debug\tests\support\{Captured, RunsConsoleCommands, TestCase};
+use yii\web\ErrorHandler;
+
+use function sys_get_temp_dir;
+use function uniqid;
+
+/**
+ * Unit tests for {@see Module} in a console application covering the bootstrap wiring, the {@see Module::$skipCommands}
+ * gate, and the absence of routable debugger actions.
+ *
+ * {@see ModuleConsoleProvider} for test case data providers.
+ */
+#[Group('module')]
+#[Group('console')]
+final class ModuleConsoleTest extends TestCase
+{
+    use RunsConsoleCommands;
+
+    public function testBeforeRequestAttachesConfiguredDispatchers(): void
+    {
+        $collector = new class implements CollectorInterface, EventDispatcherInterface {
+            public function capture(): array|null
+            {
+                return null;
+            }
+
+            public function dispatch(object $event): object
+            {
+                return $event;
+            }
+
+            public function id(): string
+            {
+                return 'app.example';
+            }
+
+            public function shutdown(): void {}
+
+            public function startup(): void {}
+        };
+
+        $this->bootModule(
+            [
+                'collectors' => ['app.example' => $collector],
+                'dispatchers' => ['app.example' => 'example'],
+            ],
+        );
+
+        Yii::$app->set('example', SetterComponent::class);
+
+        $this->beginCommand(['probe/run', 'alice']);
+
+        $component = Yii::$app->get('example');
+
+        self::assertInstanceOf(
+            SetterComponent::class,
+            $component,
+            'Component must resolve.',
+        );
+        self::assertSame(
+            $collector,
+            $component->getEventDispatcher(),
+            'Captured command must hand the collector to its component.',
+        );
+    }
+
+    public function testBeforeRequestCapturesACommandLineThatCannotBeParsed(): void
+    {
+        $module = $this->bootModule();
+
+        $this->beginCommand(['help', '--1x']);
+
+        self::assertTrue(
+            $module->getLogTarget()->enabled,
+            'Unparsable command must stay captured.',
+        );
+    }
+
+    /**
+     * @param list<string> $params Command-line tokens after the program name.
+     */
+    #[DataProviderExternal(ModuleConsoleProvider::class, 'skippedRoutes')]
+    public function testBeforeRequestDisablesCaptureForSkippedRoutes(array $params): void
+    {
+        $module = $this->bootModule();
+
+        $logTarget = $module->getLogTarget();
+
+        $tag = $logTarget->tag;
+
+        $this->beginCommand($params);
+
+        self::assertFalse(
+            $logTarget->enabled,
+            'Skipped command must disable the log target.',
+        );
+        self::assertSame(
+            $tag,
+            $logTarget->tag,
+            'Skipped command must not begin a capture.',
+        );
+        self::assertNull(
+            Captured::console(self::consoleCollector($module)),
+            'Skipped command must start no collector.',
+        );
+    }
+
+    public function testBeforeRequestSkipsTheRoutesOfTheModuleUnderItsOwnId(): void
+    {
+        $module = $this->bootModule([], 'inspector');
+
+        $this->beginCommand(['inspector/index']);
+
+        self::assertFalse(
+            $module->getLogTarget()->enabled,
+            'Routes under the module ID must be skipped.',
+        );
+    }
+
+    public function testBeforeRequestStartsCaptureForARouteOutsideTheSkipList(): void
+    {
+        $module = $this->bootModule();
+
+        $logTarget = $module->getLogTarget();
+
+        $tag = $logTarget->tag;
+
+        $logTarget->messages = [['previous', 4, 'application', 0.0, []]];
+
+        $this->beginCommand(['probe/run', 'alice']);
+
+        self::assertTrue(
+            $logTarget->enabled,
+            'Captured command must keep the log target enabled.',
+        );
+        self::assertNotSame(
+            $tag,
+            $logTarget->tag,
+            'Captured command must begin a fresh capture tag.',
+        );
+        self::assertSame(
+            [],
+            $logTarget->messages,
+            'Captured command must start with an empty message buffer.',
+        );
+        self::assertNotNull(
+            Captured::console(self::consoleCollector($module)),
+            'Captured command must start the collectors.',
+        );
+    }
+
+    public function testBootstrapWiresNoWebListener(): void
+    {
+        $module = $this->bootModule();
+
+        self::assertSame(
+            $module->getLogTarget(),
+            Yii::$app->getLog()->targets['debug'] ?? null,
+            'Console bootstrap must register the log target.',
+        );
+        self::assertSame(
+            [],
+            Yii::$app->getUrlManager()->rules,
+            'Console bootstrap must add no URL rule.',
+        );
+
+        // The Events collector installs a wildcard class-level listener, so only the components' own handlers count.
+        $applicationEvents = $this->getInaccessibleProperty(Yii::$app, '_events');
+        $errorHandlerEvents = $this->getInaccessibleProperty(Yii::$app->getErrorHandler(), '_events');
+
+        self::assertIsArray(
+            $applicationEvents,
+            'Application handlers must be readable.',
+        );
+        self::assertIsArray(
+            $errorHandlerEvents,
+            'Error handler handlers must be readable.',
+        );
+
+        $commandHandlers = $applicationEvents[Application::EVENT_BEFORE_REQUEST] ?? null;
+
+        self::assertIsArray(
+            $commandHandlers,
+            'Console bootstrap must add a command listener.',
+        );
+        self::assertCount(
+            1,
+            $commandHandlers,
+            'Console bootstrap must add one command listener.',
+        );
+        self::assertArrayNotHasKey(
+            Application::EVENT_BEFORE_ACTION,
+            $applicationEvents,
+            'Console bootstrap must add no toolbar listener.',
+        );
+        self::assertArrayNotHasKey(
+            ErrorHandler::EVENT_AFTER_RENDER,
+            $errorHandlerEvents,
+            'Console bootstrap must add no error-page listener.',
+        );
+    }
+
+    public function testConfiguredSkipCommandsReplaceTheDefaults(): void
+    {
+        $module = $this->bootModule(['skipCommands' => ['probe/*']]);
+
+        $this->beginCommand(['probe/run', 'alice']);
+
+        self::assertFalse(
+            $module->getLogTarget()->enabled,
+            'Configured pattern must skip the command.',
+        );
+
+        $module = $this->bootModule(['skipCommands' => ['probe/*']]);
+
+        $this->beginCommand(['help']);
+
+        self::assertTrue(
+            $module->getLogTarget()->enabled,
+            'Replaced default must no longer skip help.',
+        );
+    }
+
+    public function testThrowUnknownCommandExceptionForDebuggerRoutes(): void
+    {
+        $module = $this->bootModule();
+
+        self::assertSame(
+            [],
+            $module->actionMap,
+            'Console module must expose no debugger action.',
+        );
+
+        $this->expectException(UnknownCommandException::class);
+
+        Yii::$app->runAction('debug/index');
+    }
+
+    /**
+     * Sets the command-line tokens and raises the application event that precedes the command.
+     *
+     * @param list<string> $params Command-line tokens after the program name.
+     */
+    private function beginCommand(array $params): void
+    {
+        $request = Yii::$app->get('request');
+
+        self::assertInstanceOf(
+            Request::class,
+            $request,
+            'Console application must expose a console request.',
+        );
+
+        $request->setParams($params);
+
+        Yii::$app->trigger(Application::EVENT_BEFORE_REQUEST);
+    }
+
+    /**
+     * Builds and bootstraps the module in a console application exposing the probe controller.
+     *
+     * @param array<string, mixed> $config Module configuration.
+     */
+    private function bootModule(array $config = [], string $id = 'debug'): Module
+    {
+        self::createConsoleApplication();
+
+        $module = new Module($id, null, ['dataPath' => sys_get_temp_dir() . '/debug-console-' . uniqid(), ...$config]);
+
+        Yii::$app->setModule($id, $module);
+
+        $module->bootstrap(Yii::$app);
+
+        return $module;
+    }
+
+    private static function consoleCollector(Module $module): ConsoleCollector
+    {
+        $collector = $module->getCollectorCoordinator()->collector('console');
+
+        self::assertInstanceOf(
+            ConsoleCollector::class,
+            $collector,
+            'Console collector must be registered.',
+        );
+
+        return $collector;
+    }
+}

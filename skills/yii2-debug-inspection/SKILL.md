@@ -48,6 +48,11 @@ Retain a narrow trusted IP allowlist. A `checkAccessCallback` adds a condition a
 with `true`; it cannot bypass an IP denial. In containers, determine the IP Yii sees before changing the list. Captures
 stay outside the public Web root and need writable runtime storage.
 
+Console commands are captured only when the console configuration also registers and bootstraps the module inside its
+own development guard. Point its `dataPath` at the directory the Web debugger reads, and check that the Web server user
+can read captures the console user writes. Extend `Module::DEFAULT_SKIP_COMMANDS` instead of replacing it, and skip
+long-running workers.
+
 Debug Core already ships compiled assets; consumers need neither Foxy nor Node.js to publish them through Yii. Frontend
 development and its Vite/Vitest/Stryker checks belong to `php-forge/debug-core`. Preserve that toolchain when working on
 Core sources rather than replacing it with a native asset installer.
@@ -81,6 +86,17 @@ Do not "fix" these; they are contracts of the installed package:
   callback result other than `true` denies.
 - Debugger pages send `noindex` and `SAMEORIGIN` headers. Captures beyond `historySize` (50 by default) are pruned.
 - The Events collector captures neither context (`captureContext`) nor source traces (`traceLimit`) unless enabled.
+- With a request component that exposes a bound PSR-7 request through `getPsr7Request()` (`yii2-extensions/psr-bridge`
+  under RoadRunner or FrankenPHP worker mode), Request reads its variables from that request and its response headers
+  from the Yii response; it lists neither cookies the bridge sends nor headers PHP adds. Classic SAPIs read the
+  superglobals and `headers_list()`.
+- A console run is stored under the `CONSOLE` method and marked in the Console column of History, whose filter
+  separates console runs from Web requests; its Method cell stays empty, its exit code is the status and the user
+  running it is in the IP column. The Console panel follows the Request layout. The command line is rebuilt from the
+  parsed route, arguments and options, redacted by option and parameter name; a positional secret received by a
+  parameter with an ordinary name stays visible. The environment, the command output and the stack-trace text of an
+  uncaught exception are never stored. `exit()` and `Yii::$app->end()` inside a command are recorded with the response
+  status, and `help`, `serve`, `queue/listen`, `queue/run` and the debugger's own routes are not captured by default.
 
 For upgrades from 0.1, use the migration guide: Yii 22 is required, old captures are incompatible, Timeline is part of
 Profiling, provider registrations changed and controller-coupled actions use the current module APIs. Remove only

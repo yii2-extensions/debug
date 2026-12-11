@@ -95,6 +95,7 @@ final class ModuleDefaultsTest extends ModuleTestCase
                 'asset',
                 'config',
                 'db',
+                'console',
                 'dump',
                 'event',
                 'log',
@@ -131,6 +132,7 @@ final class ModuleDefaultsTest extends ModuleTestCase
                 'event',
                 'profiling',
                 'db',
+                'console',
                 'mail',
                 'queue',
                 'router',
@@ -139,7 +141,7 @@ final class ModuleDefaultsTest extends ModuleTestCase
                 'asset',
             ],
             array_keys($corePanels),
-            'Order: request flow, Mail and Queue after Database.',
+            'Order: request flow, Console, Mail and Queue after Database.',
         );
     }
 
@@ -229,6 +231,15 @@ final class ModuleDefaultsTest extends ModuleTestCase
         self::assertNull(
             $module->actionNamespace,
             "Standalone action discovery is opt-in: 'actionNamespace' must stay 'null'.",
+        );
+    }
+
+    public function testSkipCommandsStartsFromTheDefaultList(): void
+    {
+        self::assertSame(
+            Module::DEFAULT_SKIP_COMMANDS,
+            (new Module('debug'))->skipCommands,
+            'Property must start from the default list.',
         );
     }
 }

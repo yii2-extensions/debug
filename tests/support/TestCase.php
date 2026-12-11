@@ -273,7 +273,10 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
         $this->destroyApplication();
 
         $_SERVER = self::$serverSnapshot ?? [];
+        $_COOKIE = [];
+        $_FILES = [];
         $_GET = [];
+        $_POST = [];
     }
 
     /**
