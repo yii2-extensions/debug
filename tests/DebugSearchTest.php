@@ -27,6 +27,11 @@ final class DebugSearchTest extends TestCase
             $labels,
             "'tag' label must be defined.",
         );
+        self::assertSame(
+            'Console',
+            $labels['console'] ?? null,
+            "'console' label must name the Console column.",
+        );
         self::assertArrayHasKey(
             'processingTime',
             $labels,
@@ -153,7 +158,20 @@ final class DebugSearchTest extends TestCase
     {
         self::assertSame(
             [
-                [['tag', 'ip', 'method', 'ajax', 'url', 'statusCode', 'sqlCount', 'mailCount'], 'safe'],
+                [
+                    [
+                        'tag',
+                        'ip',
+                        'method',
+                        'ajax',
+                        'console',
+                        'url',
+                        'statusCode',
+                        'sqlCount',
+                        'mailCount',
+                    ],
+                    'safe',
+                ],
             ],
             (new DebugSearch())->rules(),
             'Every history filter must remain safe for mass assignment.',
@@ -286,6 +304,27 @@ final class DebugSearchTest extends TestCase
             2,
             (new DebugSearch())->search(['Debug' => ['tag' => 'alpha']], $records)->getTotalCount(),
             "Partial match on 'alpha' must surface only the two 'request-alpha' entries.",
+        );
+    }
+
+    public function testSearchAppliesTheConsoleFilter(): void
+    {
+        $this->mockWebApplication();
+
+        $records = [
+            self::summary(['method' => 'CONSOLE', 'url' => 'php yii migrate/up', 'statusCode' => 0]),
+            self::summary(['method' => 'GET']),
+            self::summary(['method' => 'POST']),
+        ];
+
+        self::assertSame(
+            [1, 2, 3],
+            [
+                (new DebugSearch())->search(['Debug' => ['console' => '1']], $records)->getTotalCount(),
+                (new DebugSearch())->search(['Debug' => ['console' => '0']], $records)->getTotalCount(),
+                (new DebugSearch())->search(['Debug' => ['console' => '']], $records)->getTotalCount(),
+            ],
+            'Console filter must split console runs from web requests.',
         );
     }
 

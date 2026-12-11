@@ -24,6 +24,59 @@ keys rather than replacing them. `maxBodyBytes` bounds raw request/response body
 arbitrary secrets from log messages or SQL diagnostics. See the
 [redaction example](examples.md#inspect-an-application-event).
 
+## Worker runtimes
+
+A long-lived worker does not refill the PHP superglobals or `headers_list()` for each request. When the request
+component exposes a bound PSR-7 server request through `getPsr7Request()`, as `yii2-extensions/psr-bridge` does under
+RoadRunner and FrankenPHP worker mode, the Request panel reads that request instead. The bridge is not a dependency of
+the debugger.
+
+- Get, Post, Cookies, Files and the Server tab show the query, parsed-body, cookie, uploaded-file and server parameters
+  of the bound request. Post stays empty when the parsed body is not an array. Files keeps the `$_FILES` layout without
+  `tmp_name` and `full_path`; no upload stream is opened.
+- Response headers come from the Yii response. Cookies, which the bridge sends as `Set-Cookie` headers, and headers PHP
+  adds itself, such as `X-Powered-By`, are not listed.
+- Session and Flashes show the session data of the current request. The bridge closes the session before the capture is
+  written, so the flash messages are read from the data the closed session keeps.
+- The capture policy applies to these values as it does to the superglobals. Under RoadRunner, the server parameters
+  also contain the environment variables of the worker process.
+
+Apache, PHP-FPM, FrankenPHP classic mode and the built-in server keep reading the superglobals and `headers_list()`.
+
+## Console commands
+
+With the module registered and bootstrapped in the console configuration, as in the
+[console recipe](examples.md#capture-console-commands), each command writes a capture to `dataPath`. The module adds no
+URL rules, toolbar or routes to a console application.
+
+`skipCommands` lists the routes that are not captured, matched with `*` wildcards; a command without a route matches as
+the application default route. It defaults to `Module::DEFAULT_SKIP_COMMANDS`: `help`, `serve`, `queue/listen` and
+`queue/run`, with the actions of `help` and `serve`. The module's own routes are always skipped. A configured list
+replaces the default, so extend it:
+
+```php
+$config['modules']['debug']['skipCommands'] = [...\yii\debug\Module::DEFAULT_SKIP_COMMANDS, 'cron/*'];
+```
+
+- The command line is rebuilt from the parsed route, arguments and options; `--name value` is written as `--name=value`.
+  An option value is redacted when the capture policy denies the option name, as typed or in its camelCase form, or the
+  option an alias stands for. A positional argument is redacted when the policy denies the name of the action parameter
+  that receives it. A secret passed to a parameter with an ordinary name stays visible; add that name to
+  `sensitiveKeys`. `key=value` fragments in the remaining values are redacted as in other diagnostic text.
+- The process environment, `$_SERVER` and the command output are not captured. An uncaught exception is stored with its
+  class, message, origin and stack frames, without the stack-trace text PHP renders, because that text repeats the
+  arguments of every call.
+- The exit code is the action's return value, or `1` when an uncaught exception ends the command. A command that stops
+  the process itself, through `exit()` or `Yii::$app->end()`, is recorded with the status the response holds, which is
+  `0` unless the command set it.
+- The IP column holds the operating-system user running the command; it stays empty without the `posix` extension.
+- A captured command keeps its log messages and collector data in memory until it exits. Skip long-running workers.
+
+The console and Web processes share the capture directory. The default `dirMode` (`0700`) and `fileMode` (`0600`) leave
+the directory and its files to the user who creates them, so run commands as the Web server user, or make both users
+members of the group owning the directory and set `dirMode` to `0770` and `fileMode` to `0660` in both configurations.
+Captures share `historySize`, so frequent commands can push Web requests out of History; skip them.
+
 ## Custom collectors and panels
 
 A collector implements `PHPForge\Debug\CollectorInterface` — the single contract shared by the built-in collectors, the

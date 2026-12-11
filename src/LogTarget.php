@@ -10,7 +10,9 @@ use PHPForge\Debug\Storage\{DebugSnapshot, PanelFailure, RequestSummary};
 use Throwable;
 use Yii;
 use yii\base\Exception;
+use yii\console\Request as ConsoleRequest;
 use yii\debug\collectors\{DbCollector, MailCollector};
+use yii\debug\panels\console\ConsoleMessage;
 use yii\debug\panels\JsonPanel;
 use yii\debug\service\CoreDefinitions;
 use yii\debug\storage\SnapshotStore;
@@ -240,14 +242,16 @@ class LogTarget extends Target
     /**
      * Captures the canonical manifest summary for the current request.
      *
+     * A console run is summarized with the `CONSOLE` method, the command line {@see ConsoleCommand} rebuilds with
+     * its sensitive values redacted, the exit code as status code, and the name of the user owning the process in
+     * place of the client IP; the name is empty when the `posix` extension is not available.
+     *
      * @return RequestSummary Manifest entry describing the current request.
      */
     protected function collectSummary(): RequestSummary
     {
-        $request = Yii::$app->getRequest();
-        $response = Yii::$app->getResponse();
-
         $requestTime = $_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true);
+        $time = is_int($requestTime) || is_float($requestTime) ? $requestTime : microtime(true);
 
         $mailFiles = [];
 
@@ -257,15 +261,29 @@ class LogTarget extends Target
             $mailFiles = $mailCollector->getMessagesFileName();
         }
 
-        return RequestSummary::create($this->tag)
-            ->withRequest(
-                $this->module->createCapturePolicy()->redactUrl($request->getAbsoluteUrl()),
-                $request->getMethod(),
-                $request->getUserIP() ?? '',
-                is_int($requestTime) || is_float($requestTime) ? $requestTime : microtime(true),
-                $request->getIsAjax(),
-            )
-            ->withResponse($response->statusCode)
+        $requestComponent = Yii::$app->get('request');
+
+        if ($requestComponent instanceof ConsoleRequest) {
+            $command = ConsoleCommand::read($requestComponent, $this->module->createCapturePolicy());
+
+            $summary = RequestSummary::create($this->tag)
+                ->withRequest($command->commandLine, ConsoleMessage::METHOD->value, self::processOwner(), $time)
+                ->withResponse($command->exitCode);
+        } else {
+            $request = Yii::$app->getRequest();
+
+            $summary = RequestSummary::create($this->tag)
+                ->withRequest(
+                    $this->module->createCapturePolicy()->redactUrl($request->getAbsoluteUrl()),
+                    $request->getMethod(),
+                    $request->getUserIP() ?? '',
+                    $time,
+                    $request->getIsAjax(),
+                )
+                ->withResponse(Yii::$app->getResponse()->statusCode);
+        }
+
+        return $summary
             ->withDatabase($this->getSqlTotalCount(), $this->getExcessiveDbCallersCount())
             ->withMail(count($mailFiles), array_values($mailFiles));
     }
@@ -294,6 +312,22 @@ class LogTarget extends Target
         $collector = $this->module->getCollectorCoordinator()->collector('db');
 
         return $collector instanceof DbCollector ? (int) (count($collector->getProfileLogs()) / 2) : 0;
+    }
+
+    /**
+     * Returns the name of the user owning the current process.
+     *
+     * @return string User name, or `''` when the `posix` extension is not available or the user cannot be resolved.
+     */
+    private static function processOwner(): string
+    {
+        if (!function_exists('posix_getpwuid')) {
+            return '';
+        }
+
+        $owner = posix_getpwuid(posix_getuid());
+
+        return $owner === false ? '' : $owner['name'];
     }
 
     /**

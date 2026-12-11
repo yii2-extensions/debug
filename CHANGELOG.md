@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.2.5 Under development
 
+- feat: capture console commands in the built-in panel; update `debug-core` and `ui-awesome` for PHP `8.6`.
+
 ## 0.2.4 December 09, 2026
 
 - chore: update `.gitattributes` and `.gitignore` for improved file handling and exclusions.

@@ -33,9 +33,10 @@ require __DIR__ . '/../vendor/yiisoft/yii2/Yii.php';
 ```
 
 Create `config/debug.php` using the [development configuration recipe](examples.md#development-configuration), then
-merge it into the Web application's existing configuration as shown there. Keep this registration out of shared and
-console configuration. Register both `bootstrap` and `modules`; a module definition alone does not collect requests. The
-recipe returns an empty array outside `YII_ENV_DEV`.
+merge it into the Web application's existing configuration as shown there. Keep this registration out of shared
+configuration. Register both `bootstrap` and `modules`; a module definition alone does not collect requests. The recipe
+returns an empty array outside `YII_ENV_DEV`. To capture console commands as well, register the module in the console
+configuration with the [console recipe](examples.md#capture-console-commands).
 
 Keep the existing application components, routes, database and authentication configuration. If another debugger already
 uses module ID `debug` or the `yii\debug` namespace, remove that registration/package before enabling this one.
@@ -49,7 +50,8 @@ packaged assets; leave the application's other frontend tooling as it is.
 
 The Web process needs write access to its normal asset publication directory and to `@runtime/debug` (or the configured
 `dataPath`). Keep captures outside the public Web root. The module defaults to directory mode `0700` and file mode
-`0600`; use an application-specific ownership arrangement for multiple development workers.
+`0600`; use an application-specific ownership arrangement for multiple development workers. Console commands write to
+the same directory; see [console commands](configuration.md#console-commands) when they run as another user.
 
 ## Verify the installation
 

@@ -8,7 +8,7 @@ use PHPForge\Debug\Panel\Asset\{AssetBundleRow, AssetSnapshot};
 use Yii;
 use yii\base\InvalidConfigException;
 use yii\debug\ToolbarAsset;
-use yii\web\{AssetBundle, AssetManager};
+use yii\web\{AssetBundle, AssetManager, Request};
 
 use function is_array;
 use function is_string;
@@ -32,12 +32,12 @@ class AssetCollector extends Collector
      * Captures every application asset bundle registered during the request into the snapshot consumed by the detail
      * view. The debug toolbar's own bundle is excluded because it is infrastructure rather than application content.
      *
-     * @return AssetSnapshot|null Captured bundle payload; `null` when the collector never started or the application
-     * exposes no `assetManager` component.
+     * @return AssetSnapshot|null Captured bundle payload; `null` when the collector never started, the application
+     * handles no web request, or it exposes no `assetManager` component.
      */
     protected function snapshot(): AssetSnapshot|null
     {
-        if (!$this->isStarted()) {
+        if (!$this->isStarted() || !Yii::$app->get('request') instanceof Request) {
             return null;
         }
 

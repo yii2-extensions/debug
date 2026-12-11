@@ -41,6 +41,53 @@ The entry script must define `YII_ENV` before loading Yii. This configuration re
 development, retains 50 requests and restricts access to loopback addresses. Adjust the allowlist to the actual trusted
 development client. Keep the application configuration in place when merging.
 
+## Capture console commands
+
+Console commands are captured only when the console application also registers the module. Create
+`config/debug-console.php` in the application with this configuration:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use yii\debug\Module;
+
+if (!YII_ENV_DEV) {
+    return [];
+}
+
+return [
+    'bootstrap' => ['debug'],
+    'modules' => [
+        'debug' => [
+            'class' => Module::class,
+            'dataPath' => '@runtime/debug',
+        ],
+    ],
+];
+```
+
+Define `YII_ENV` as `dev` in the `yii` entry script before loading Yii, then merge the file into the console
+configuration:
+
+```php
+$config = \yii\helpers\ArrayHelper::merge($config, require __DIR__ . '/debug-console.php');
+```
+
+Run a command and open `debug/index` in the browser. History marks each console run with `Yes` in its Console column,
+whose filter narrows the grid to console runs or to Web requests; the Method column stays empty for them. The row shows
+the command line with sensitive values redacted, the exit code as its status, marked as critical when it is not `0`, and
+the operating-system user running the command in the IP column. The Console panel is laid out like the Request panel: an
+overview with the command line, the exit code, the name, the handler, the duration, the user, the peak memory and the
+working directory, the uncaught exception with the source locations it passed through, and the arguments and options by
+name. Logs, Events, Database, Mail and Profiling are captured as for a Web request. The process environment and the
+command output are not stored.
+
+`dataPath` must resolve to the directory the Web debugger reads. The basic application template shares `@runtime`
+between both configurations; a layout with separate runtime directories needs the same absolute path in both. See
+[console commands](configuration.md#console-commands) for the skip list, redaction and file permissions.
+
 ## Add an access condition
 
 Inside the existing development guard, require a signed-in user as well as an allowed IP:

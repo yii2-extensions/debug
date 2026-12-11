@@ -12,7 +12,7 @@ use Yii;
 use yii\base\InvalidConfigException;
 use yii\debug\Panel;
 use yii\debug\view\ViewMessage as AdapterMessage;
-use yii\web\AssetManager;
+use yii\web\{AssetManager, Request};
 
 use function count;
 
@@ -92,13 +92,21 @@ class AssetPanel extends Panel
     }
 
     /**
-     * Returns whether the application exposes an `assetManager` component the panel can read.
+     * Returns whether the application handles a web request and exposes an `assetManager` component the panel can
+     * read.
+     *
+     * A console application publishes no asset bundles, so the panel stays disabled there without resolving the
+     * asset manager.
      *
      * @return bool `true` when the panel may capture and render; `false` otherwise.
      */
     #[Override]
     public function isEnabled(): bool
     {
+        if (!Yii::$app->get('request') instanceof Request) {
+            return false;
+        }
+
         try {
             return Yii::$app->get('assetManager') instanceof AssetManager;
         } catch (InvalidConfigException) {
