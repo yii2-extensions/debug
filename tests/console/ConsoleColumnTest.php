@@ -56,7 +56,7 @@ final class ConsoleColumnTest extends TestCase
         self::assertSame(
             [
                 ['console-1',
-                'console-2'],
+                    'console-2'],
                 [
                     'web-1',
                     'web-2',

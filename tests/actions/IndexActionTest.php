@@ -99,6 +99,7 @@ final class IndexActionTest extends ActionTestCase
             'Console filter must follow the AJAX filter in the same style.',
         );
     }
+
     public function testActionIndexPropagatesCursorFromQueryParam(): void
     {
         $module = $this->bootDebugModule();
