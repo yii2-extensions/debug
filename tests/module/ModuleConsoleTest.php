@@ -137,8 +137,6 @@ final class ModuleConsoleTest extends TestCase
             DebugPdoStatement::$rowCounts,
             'Captured command must record the row count of its statement.',
         );
-
-        DebugPdoStatement::$rowCounts = [];
     }
 
     public function testBeforeRequestSkipsACommandWithoutTheDatabaseCollector(): void
@@ -201,6 +199,12 @@ final class ModuleConsoleTest extends TestCase
     {
         $db = $this->bootModuleWithDatabase();
 
+        self::assertSame(
+            [DebugPdoStatement::class, []],
+            $db->pdo?->getAttribute(PDO::ATTR_STATEMENT_CLASS),
+            'Bootstrap must hook the connection before the command route is known.',
+        );
+
         DebugPdoStatement::$rowCounts = [7];
 
         $this->beginCommand(['queue/listen']);
@@ -217,9 +221,13 @@ final class ModuleConsoleTest extends TestCase
 
         $late->open();
 
+        self::assertNotNull(
+            $late->pdo,
+            'The late connection must be open.',
+        );
         self::assertNotSame(
             [DebugPdoStatement::class, []],
-            $late->pdo?->getAttribute(PDO::ATTR_STATEMENT_CLASS),
+            $late->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'Connection opened by a skipped command must not be hooked.',
         );
     }
