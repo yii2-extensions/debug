@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace yii\debug\tests\console;
 
 use LogicException;
+use PHPForge\Debug\Capture\CapturePolicy;
 use PHPForge\Debug\Storage\HydrationException;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
@@ -17,7 +18,8 @@ use function json_encode;
 use const JSON_THROW_ON_ERROR;
 
 /**
- * Unit tests for {@see ConsoleSnapshot} capturing, serializing, and hydrating one console run.
+ * Unit tests for {@see ConsoleSnapshot} capturing, serializing, and hydrating one console run, with its exception
+ * messages redacted.
  */
 #[Group('console')]
 final class ConsoleSnapshotTest extends TestCase
@@ -26,13 +28,33 @@ final class ConsoleSnapshotTest extends TestCase
     {
         $binary = "\xff\xfe";
 
-        $snapshot = ConsoleSnapshot::capture($binary, $binary, $binary, [], [], 0, null, $binary);
+        $snapshot = ConsoleSnapshot::capture(
+            $binary,
+            $binary,
+            $binary,
+            [],
+            [],
+            0,
+            null,
+            $binary,
+            new CapturePolicy(),
+        );
 
         $expected = '(binary: base64 ' . base64_encode($binary) . ')';
 
         self::assertSame(
-            [$expected, $expected, $expected, $expected],
-            [$snapshot->command, $snapshot->commandLine, $snapshot->handler, $snapshot->workingDirectory],
+            [
+                $expected,
+                $expected,
+                $expected,
+                $expected,
+            ],
+            [
+                $snapshot->command,
+                $snapshot->commandLine,
+                $snapshot->handler,
+                $snapshot->workingDirectory,
+            ],
             'Every string must be stored as valid UTF-8.',
         );
     }
@@ -48,6 +70,7 @@ final class ConsoleSnapshotTest extends TestCase
             1,
             self::rejected('hunter2'),
             '/app',
+            new CapturePolicy(),
         )->jsonSerialize();
 
         $exception = ConsoleSnapshot::fromArray($payload)->exception;
@@ -70,6 +93,56 @@ final class ConsoleSnapshotTest extends TestCase
         );
     }
 
+    public function testExceptionMessagesAreRedactedWithThePolicy(): void
+    {
+        $payload = ConsoleSnapshot::capture(
+            'app:import',
+            'yii app:import',
+            'App\\Command\\ImportCommand',
+            [],
+            [],
+            1,
+            new RuntimeException(
+                'Import failed: project_private_value=abc, password=xyz',
+                0,
+                new LogicException('Root cause: project_private_value=def'),
+            ),
+            '/app',
+            new CapturePolicy(['project_private_value']),
+        )->jsonSerialize();
+
+        $exception = ConsoleSnapshot::fromArray($payload)->exception;
+
+        self::assertSame(
+            [
+                'Import failed: project_private_value=[redacted], password=[redacted]',
+                'RuntimeException: Import failed: project_private_value=[redacted], password=[redacted]',
+                'Root cause: project_private_value=[redacted]',
+                'LogicException: Root cause: project_private_value=[redacted]',
+            ],
+            [
+                $exception?->getMessage(),
+                (string) $exception,
+                $exception?->getPrevious()?->getMessage(),
+                (string) $exception?->getPrevious(),
+            ],
+            'Policy and default keys must be redacted at every level of the chain.',
+        );
+
+        $json = json_encode($payload, JSON_THROW_ON_ERROR);
+
+        self::assertStringNotContainsString(
+            'abc',
+            $json,
+            'Outer secret must not be stored.',
+        );
+        self::assertStringNotContainsString(
+            'def',
+            $json,
+            'Previous secret must not be stored.',
+        );
+    }
+
     public function testExceptionRoundTripsThroughJson(): void
     {
         $payload = ConsoleSnapshot::capture(
@@ -81,6 +154,7 @@ final class ConsoleSnapshotTest extends TestCase
             1,
             new RuntimeException('Import failed.', 7),
             '/app',
+            new CapturePolicy(),
         )->jsonSerialize();
 
         $exception = ConsoleSnapshot::fromArray($payload)->exception;
@@ -98,11 +172,21 @@ final class ConsoleSnapshotTest extends TestCase
             'app:import',
             'yii app:import users.csv --token=[redacted]',
             'App\\Command\\ImportCommand',
-            ['file' => 'users.csv', 'columns' => ['id', 'email']],
-            ['token' => '[redacted]', 'force' => true],
+            [
+                'file' => 'users.csv',
+                'columns' => [
+                    'id',
+                    'email',
+                ],
+            ],
+            [
+                'token' => '[redacted]',
+                'force' => true,
+            ],
             0,
             null,
             '/app',
+            new CapturePolicy(),
         )->jsonSerialize();
 
         $snapshot = ConsoleSnapshot::fromArray($payload);
@@ -160,7 +244,17 @@ final class ConsoleSnapshotTest extends TestCase
 
     public function testNullHandlerIsKept(): void
     {
-        $payload = ConsoleSnapshot::capture('app:sync', 'yii app:sync', null, [], [], 0, null, '')->jsonSerialize();
+        $payload = ConsoleSnapshot::capture(
+            'app:sync',
+            'yii app:sync',
+            null,
+            [],
+            [],
+            0,
+            null,
+            '',
+            new CapturePolicy(),
+        )->jsonSerialize();
         $snapshot = ConsoleSnapshot::fromArray($payload);
 
         self::assertNull(
@@ -176,8 +270,17 @@ final class ConsoleSnapshotTest extends TestCase
 
     public function testThrowHydrationExceptionForMalformedException(): void
     {
-        $payload = ConsoleSnapshot::capture('app:sync', 'yii app:sync', 'App\\Sync', [], [], 0, null, '')
-            ->jsonSerialize();
+        $payload = ConsoleSnapshot::capture(
+            'app:sync',
+            'yii app:sync',
+            'App\\Sync',
+            [],
+            [],
+            0,
+            null,
+            '',
+            new CapturePolicy(),
+        )->jsonSerialize();
 
         $payload['exception'] = 'broken';
 
@@ -191,8 +294,17 @@ final class ConsoleSnapshotTest extends TestCase
 
     public function testThrowHydrationExceptionForMissingField(): void
     {
-        $payload = ConsoleSnapshot::capture('app:sync', 'yii app:sync', 'App\\Sync', [], [], 0, null, '')
-            ->jsonSerialize();
+        $payload = ConsoleSnapshot::capture(
+            'app:sync',
+            'yii app:sync',
+            'App\\Sync',
+            [],
+            [],
+            0,
+            null,
+            '',
+            new CapturePolicy(),
+        )->jsonSerialize();
 
         unset($payload['workingDirectory']);
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\tests\console;
 
+use PHPForge\Debug\Capture\CapturePolicy;
 use PHPForge\Debug\Storage\{HydrationException, RequestSummary};
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
@@ -40,7 +41,9 @@ final class ConsolePanelTest extends TestCase
 
     public function testGetDetailRendersTheExceptionSourceLocationsAsTraceLines(): void
     {
-        $detail = self::panel(self::snapshot(1, new RuntimeException('Probe failed.')))->getDetail();
+        $detail = self::panel(
+            self::snapshot(1, new RuntimeException('Probe failed.')),
+        )->getDetail();
 
         self::assertStringContainsString(
             '<code>' . __FILE__ . ':',
@@ -81,7 +84,9 @@ final class ConsolePanelTest extends TestCase
     {
         $this->mockWebApplication();
 
-        $data = self::panel(self::snapshot(3))->getToolbarData();
+        $data = self::panel(
+            self::snapshot(3),
+        )->getToolbarData();
 
         self::assertSame(
             [
@@ -159,6 +164,7 @@ final class ConsolePanelTest extends TestCase
                 $exitCode,
                 $exception,
                 '/srv/app',
+                new CapturePolicy(),
             )->jsonSerialize(),
         );
     }

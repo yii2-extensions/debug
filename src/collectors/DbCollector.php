@@ -241,6 +241,7 @@ class DbCollector extends Collector
      * {@see \yii\debug\Module::initCollectors()} calls this while the debugger bootstraps, ahead of the panels, so
      * queries issued by a panel constructor are counted as well; that first call also opens the row-count window.
      * Reinstallation is skipped while the hook is active, so the counts recorded so far survive {@see start()}.
+     * Installing the hook turns recording back on after {@see uninstrument()}.
      */
     public function instrument(): void
     {
@@ -255,6 +256,8 @@ class DbCollector extends Collector
         }
 
         $this->instrumented = true;
+
+        DebugPdoStatement::$recording = true;
 
         if ($this->countsTag === false) {
             // The log target, and with it the request tag, is wired after the collectors: leave the window anonymous
@@ -273,6 +276,21 @@ class DbCollector extends Collector
         };
 
         Event::on(Connection::class, Connection::EVENT_AFTER_OPEN, $this->afterOpenListener);
+    }
+
+    /**
+     * Stops recording row counts and discards those recorded, for a command the module does not capture.
+     *
+     * Connections opened afterwards are no longer hooked, and statements already hooked keep executing without
+     * recording, so a long-running command keeps no row counts however many statements it runs. Recording stays off
+     * for the whole process until {@see instrument()} installs the hook again.
+     */
+    public function uninstrument(): void
+    {
+        $this->detachListener();
+
+        DebugPdoStatement::$recording = false;
+        DebugPdoStatement::$rowCounts = [];
     }
 
     /**
@@ -323,6 +341,18 @@ class DbCollector extends Collector
      */
     protected function stop(): void
     {
+        $this->detachListener();
+
+        $this->profileLogs = null;
+        $this->timings = null;
+    }
+
+    /**
+     * Detaches the class-level after-open listener, so connections opened later are not hooked, and marks the hook as
+     * removed so the next {@see instrument()} installs it again.
+     */
+    private function detachListener(): void
+    {
         if ($this->afterOpenListener !== null) {
             Event::off(Connection::class, Connection::EVENT_AFTER_OPEN, $this->afterOpenListener);
 
@@ -330,8 +360,6 @@ class DbCollector extends Collector
         }
 
         $this->instrumented = false;
-        $this->profileLogs = null;
-        $this->timings = null;
     }
 
     /**

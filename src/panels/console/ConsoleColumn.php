@@ -7,9 +7,11 @@ namespace yii\debug\panels\console;
 use PHPForge\Debug\Helper\Badge;
 use PHPForge\Debug\Tone;
 use PHPForge\Debug\View\History\HistoryRow;
+use yii\debug\ConsoleCommand;
 
 use function array_filter;
 use function array_values;
+use function str_starts_with;
 
 /**
  * Describes the Console column of the History grid and the layout of the columns that make room for it.
@@ -18,6 +20,9 @@ use function array_values;
  * row leaves that cell empty and is marked in a column of its own, with a filter narrowing the grid to console runs or
  * to web requests. The Method and AJAX columns are sized to their content, so the three columns together take the
  * width the Method and AJAX columns took before and the grid does not grow.
+ *
+ * A web client can send the `CONSOLE` method, directly or through a method override, so a row is a console run only
+ * when its URL is also a rebuilt command line; a web request keeps its absolute URL and stays a web request.
  */
 final class ConsoleColumn
 {
@@ -99,10 +104,11 @@ final class ConsoleColumn
      *
      * @param HistoryRow $row Capture the row describes.
      *
-     * @return bool `true` for a capture stored under the `CONSOLE` method; `false` otherwise.
+     * @return bool `true` for a capture stored under the `CONSOLE` method whose URL starts with
+     * {@see ConsoleCommand::PROGRAM}; `false` otherwise.
      */
     public static function matches(HistoryRow $row): bool
     {
-        return $row->method === ConsoleMessage::METHOD->value;
+        return $row->method === ConsoleMessage::METHOD->value && str_starts_with($row->url, ConsoleCommand::PROGRAM);
     }
 }

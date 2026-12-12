@@ -8,7 +8,8 @@ use RuntimeException;
 use yii\console\Controller;
 
 /**
- * Console controller fixture exposing plain, sensitive, aliased and flag options plus positional and variadic actions.
+ * Console controller fixture exposing plain, sensitive, aliased and flag options, the help option, and positional and
+ * variadic actions.
  */
 final class ProbeController extends Controller
 {
@@ -41,6 +42,7 @@ final class ProbeController extends Controller
     {
         return [
             'f' => 'force',
+            'h' => 'help',
             'l' => 'label',
             's' => 'secret',
         ];
@@ -54,6 +56,7 @@ final class ProbeController extends Controller
         return [
             'apiToken',
             'force',
+            'help',
             'label',
             'secret',
             'tenantKey',

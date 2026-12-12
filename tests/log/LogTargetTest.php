@@ -8,6 +8,7 @@ use PHPForge\Debug\Panel\Config\ConfigSnapshot;
 use PHPForge\Debug\Panel\Log\LogSnapshot;
 use PHPForge\Debug\Panel\Timeline\TimelineSnapshot;
 use PHPForge\Debug\Storage\{DebugSnapshot, ExceptionSnapshot, PanelSnapshot, RequestSummary};
+use PHPForge\Debug\View\History\HistoryRow;
 use PHPUnit\Framework\Attributes\{Group, RequiresOperatingSystemFamily, TestWith};
 use ReflectionMethod;
 use RuntimeException;
@@ -16,6 +17,7 @@ use yii\base\{Exception, InvalidConfigException};
 use yii\debug\collectors\MailCollector;
 use yii\debug\{LogTarget, Module, Panel};
 use yii\debug\panels\{ConfigPanel, JsonPanel, LogPanel};
+use yii\debug\panels\console\ConsoleColumn;
 use yii\debug\storage\SnapshotStore;
 use yii\debug\tests\support\TestCase;
 use yii\log\Logger;
@@ -129,7 +131,9 @@ final class LogTargetTest extends TestCase
 
     public function testCollectSummaryCapturesRequestTime(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = new Module('debug');
 
@@ -159,7 +163,9 @@ final class LogTargetTest extends TestCase
 
     public function testCollectSummaryDefaultsDatabaseCountsToZeroWithoutProfileLogs(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = new class ('debug') extends Module {
             protected function coreCollectors(): array
@@ -194,9 +200,45 @@ final class LogTargetTest extends TestCase
         $this->cleanupDataPath($module);
     }
 
+    public function testCollectSummaryKeepsAWebRequestSentWithTheConsoleMethodAWebRequest(): void
+    {
+        Yii::$app
+            ->getRequest()
+            ->setUrl('/site/index');
+
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST['_method'] = 'CONSOLE';
+
+        $module = new Module('debug');
+
+        $module->bootstrap(Yii::$app);
+
+        $summary = $this->invoke(
+            new LogTarget($module),
+            'collectSummary',
+        );
+
+        self::assertInstanceOf(
+            RequestSummary::class,
+            $summary,
+            'The summary must be captured.',
+        );
+        self::assertSame(
+            'CONSOLE',
+            $summary->method,
+            'The overridden method must be stored as the request reports it.',
+        );
+        self::assertFalse(
+            ConsoleColumn::matches(HistoryRow::fromSummary($summary)),
+            'History must not mark the web request as a console run.',
+        );
+    }
+
     public function testCollectSummaryNormalizesIntegerRequestTimeToFloat(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $_SERVER['REQUEST_TIME_FLOAT'] = 123;
 
@@ -223,7 +265,9 @@ final class LogTargetTest extends TestCase
 
     public function testCollectSummaryReadsSqlCountFromDbCollector(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 
@@ -264,14 +308,18 @@ final class LogTargetTest extends TestCase
             ],
         ];
 
-        $module->getCollectorCoordinator()->startup();
+        $module
+            ->getCollectorCoordinator()
+            ->startup();
 
         $summary = $this->invoke(
             $logTarget,
             'collectSummary',
         );
 
-        $module->getCollectorCoordinator()->shutdown();
+        $module
+            ->getCollectorCoordinator()
+            ->shutdown();
 
         self::assertInstanceOf(
             RequestSummary::class,
@@ -289,9 +337,11 @@ final class LogTargetTest extends TestCase
 
     public function testCollectSummaryRedactsSensitiveQueryValues(): void
     {
-        Yii::$app->getRequest()->setUrl(
-            '/debug?DATABASE_URL=postgres%3A%2F%2Fuser%3Asecret%40example.test%2Fapp&DATABASE_HOST=db.internal',
-        );
+        Yii::$app
+            ->getRequest()
+            ->setUrl(
+                '/debug?DATABASE_URL=postgres%3A%2F%2Fuser%3Asecret%40example.test%2Fapp&DATABASE_HOST=db.internal',
+            );
 
         $module = new Module('debug');
 
@@ -335,7 +385,13 @@ final class LogTargetTest extends TestCase
 
         $logTarget = new LogTarget($module);
 
-        $evicted = $this->requestSummary('tag-evicted', ['mailCount' => 1, 'mailFiles' => ['gone.eml']]);
+        $evicted = $this->requestSummary(
+            'tag-evicted',
+            [
+                'mailCount' => 1,
+                'mailFiles' => ['gone.eml'],
+            ],
+        );
 
         $this->invoke(
             $logTarget,
@@ -352,7 +408,9 @@ final class LogTargetTest extends TestCase
     #[RequiresOperatingSystemFamily('Linux')]
     public function testExportAppliesConfiguredFileModeToJsonSnapshot(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 
@@ -379,7 +437,9 @@ final class LogTargetTest extends TestCase
 
     public function testExportCapturesPanelFailureAsExceptionSnapshot(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 
@@ -464,11 +524,15 @@ final class LogTargetTest extends TestCase
 
     public function testExportRemovesCapturedMailWhenSnapshotPersistenceFails(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 
-        $mailCollector = $module->getCollectorCoordinator()->collector('mail');
+        $mailCollector = $module
+            ->getCollectorCoordinator()
+            ->collector('mail');
 
         self::assertInstanceOf(
             MailCollector::class,
@@ -485,7 +549,11 @@ final class LogTargetTest extends TestCase
 
         $module->getCollectorCoordinator()->startup();
 
-        $this->setInaccessibleProperty($mailCollector, 'messages', [['file' => 'orphan.eml']]);
+        $this->setInaccessibleProperty(
+            $mailCollector,
+            'messages',
+            [['file' => 'orphan.eml']],
+        );
 
         try {
             (new LogTarget($module))->export();
@@ -513,7 +581,9 @@ final class LogTargetTest extends TestCase
 
     public function testExportResetsCorruptManifest(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 
@@ -537,7 +607,9 @@ final class LogTargetTest extends TestCase
 
     public function testExportWritesTheVersionedJsonEnvelope(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 
@@ -636,6 +708,7 @@ final class LogTargetTest extends TestCase
     public function testLoadTagDropsPanelsAbsentFromSnapshot(): void
     {
         $module = $this->newModuleWithIsolatedDataPath();
+
         $module->panels = ['orphan' => new Panel()];
 
         $this->writeDebugSnapshot(
@@ -672,7 +745,12 @@ final class LogTargetTest extends TestCase
 
         $file = "{$module->dataPath}/invalid-panel.json";
 
-        $snapshot = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        $snapshot = json_decode(
+            (string) file_get_contents($file),
+            true,
+            512,
+            JSON_THROW_ON_ERROR,
+        );
 
         self::assertIsArray(
             $snapshot,
@@ -783,7 +861,11 @@ final class LogTargetTest extends TestCase
         unset($module->panels['log']);
 
         try {
-            $this->writeDebugSnapshot($module, 'fallback-log', ['log' => LogSnapshot::capture([])]);
+            $this->writeDebugSnapshot(
+                $module,
+                'fallback-log',
+                ['log' => LogSnapshot::capture([])],
+            );
 
             (new LogTarget($module))->loadTagToPanels('fallback-log');
 
@@ -840,7 +922,10 @@ final class LogTargetTest extends TestCase
             'The module must register a log target.',
         );
 
-        Yii::$app->log->getLogger()->messages = [];
+        Yii::$app
+            ->log
+            ->getLogger()
+            ->messages = [];
 
         Yii::debug(
             'qwe',
@@ -856,7 +941,10 @@ final class LogTargetTest extends TestCase
             ],
         );
 
-        Yii::$app->log->getLogger()->flush(true);
+        Yii::$app
+            ->log
+            ->getLogger()
+            ->flush(true);
 
         $manifest = $logTarget->loadManifest();
 
@@ -959,7 +1047,9 @@ final class LogTargetTest extends TestCase
 
     public function testManifestGarbageCollectionDeletesExpiredMailFiles(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 
@@ -994,7 +1084,11 @@ final class LogTargetTest extends TestCase
                 ->getCollectorCoordinator()
                 ->startup();
 
-            $this->setInaccessibleProperty($mailCollector, 'messages', [['file' => $file]]);
+            $this->setInaccessibleProperty(
+                $mailCollector,
+                'messages',
+                [['file' => $file]],
+            );
 
             $logTarget->tag = "mail-tag-{$index}";
 
@@ -1135,7 +1229,9 @@ final class LogTargetTest extends TestCase
 
     public function testThrowInvalidConfigExceptionWhenLockFileCannotBeOpened(): void
     {
-        Yii::$app->getRequest()->setUrl('dummy');
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
 
         $module = $this->newModuleWithIsolatedDataPath();
 

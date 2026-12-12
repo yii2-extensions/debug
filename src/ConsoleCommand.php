@@ -10,7 +10,7 @@ use ReflectionMethod;
 use ReflectionParameter;
 use Throwable;
 use Yii;
-use yii\base\{Action, InlineAction};
+use yii\base\{Action, Controller as BaseController, InlineAction};
 use yii\console\{Controller, Exception, Request};
 use yii\helpers\Inflector;
 
@@ -19,6 +19,10 @@ use function is_array;
 use function is_int;
 use function lcfirst;
 use function method_exists;
+use function str_starts_with;
+use function strlen;
+use function substr;
+use function trim;
 
 /**
  * Reads the console command the running application handles, with its argument and option values redacted.
@@ -28,6 +32,9 @@ use function method_exists;
  * stands for, or the name of the action parameter receiving a positional argument; an option name is checked both as
  * typed and in its camelCase form. `key=value` fragments in the remaining values are redacted as in other diagnostic
  * text. A positional secret received by a parameter whose name the policy allows stays visible.
+ *
+ * Aliases and parameter names come from the controller action the route names, also when that controller rejects the
+ * command before the action runs or hands it to the help command.
  *
  * The rebuilt line writes `--name value` as `--name=value` and omits the `--` separator.
  */
@@ -44,8 +51,9 @@ final readonly class ConsoleCommand
      * @param string $commandLine Rebuilt command line with sensitive values redacted.
      * @param string|null $handler Controller method or standalone action class that handled the command, or `null`
      * when no action ran.
-     * @param array<int|string, mixed> $arguments Positional arguments keyed by the name of the action parameter
-     * receiving them; a variadic parameter receives a list, and an argument no parameter receives keeps its position.
+     * @param array<int|string, mixed> $arguments Positional arguments keyed by the name of the parameter the routed
+     * action declares for them; a variadic parameter receives a list, and an argument no parameter receives keeps its
+     * position.
      * @param array<string, mixed> $options Options keyed by name, or by the option an alias stands for; an option
      * passed without a value is `true`.
      * @param int $exitCode Exit code of the command; `1` when an uncaught exception ended it.
@@ -77,10 +85,12 @@ final readonly class ConsoleCommand
 
         $action = Yii::$app->requestedAction;
 
+        $target = self::target(Yii::$app->controller, $action, self::dispatched($route));
+
         $names = [];
         $variadic = null;
 
-        foreach (self::parameters($action) as $parameter) {
+        foreach (self::parameters($target) as $parameter) {
             if ($parameter->isVariadic()) {
                 $variadic = $parameter->getName();
             } else {
@@ -88,7 +98,7 @@ final readonly class ConsoleCommand
             }
         }
 
-        $controller = $action?->controller;
+        $controller = $target?->controller;
 
         $aliases = $controller instanceof Controller ? $controller->optionAliases() : [];
 
@@ -142,15 +152,36 @@ final readonly class ConsoleCommand
     }
 
     /**
-     * Returns the route requested on the command line, before the application resolves its default route.
+     * Returns the route the application dispatches for the command line.
+     *
+     * The requested route loses its surrounding slashes, as the application ignores them; a command line naming no
+     * route yields the application default route.
      *
      * @param Request $request Console request of the running application.
      *
-     * @return string|null Requested route, `''` when the command line names none, or `null` when it cannot be parsed.
+     * @return string|null Dispatched route, or `null` when the command line cannot be parsed.
      */
     public static function route(Request $request): string|null
     {
-        return self::resolve($request)[0] ?? null;
+        $route = self::resolve($request)[0] ?? null;
+
+        return $route === null
+            ? null
+            : self::dispatched($route);
+    }
+
+    /**
+     * Returns the route the application dispatches for a requested route.
+     *
+     * @param string $route Route requested on the command line.
+     *
+     * @return string Application default route when `$route` is `''`; `$route` without surrounding slashes otherwise.
+     */
+    private static function dispatched(string $route): string
+    {
+        return $route === ''
+            ? Yii::$app->defaultRoute
+            : trim($route, '/');
     }
 
     /**
@@ -189,9 +220,10 @@ final readonly class ConsoleCommand
     /**
      * Returns the parameters of the method that runs the action, in declaration order.
      *
-     * @param Action|null $action Action that ran, or `null`.
+     * @param Action|null $action Action receiving the command-line parameters, or `null`.
      *
-     * @return list<ReflectionParameter> Method parameters; `[]` when no action ran or the action defines no `run()`.
+     * @return list<ReflectionParameter> Method parameters; `[]` when no action is known or the action defines no
+     * `run()`.
      */
     private static function parameters(Action|null $action): array
     {
@@ -228,6 +260,32 @@ final readonly class ConsoleCommand
             Coerce::string($resolved[0] ?? null),
             is_array($params) ? $params : [],
         ];
+    }
+
+    /**
+     * Returns the action the dispatched route names, which receives the command-line arguments and options.
+     *
+     * The console controller the route resolves to stays active when it rejects an option or an alias before the
+     * action runs, and when it hands the command to the help command, so the action is created from that controller
+     * without running it. Otherwise, the action that ran is returned.
+     *
+     * @param BaseController|null $controller Controller active in the application, or `null`.
+     * @param Action|null $action Action that ran, or `null`.
+     * @param string $route Route the application dispatched.
+     *
+     * @return Action|null Action receiving the parameters, or `null` when none is known.
+     */
+    private static function target(BaseController|null $controller, Action|null $action, string $route): Action|null
+    {
+        if (!$controller instanceof Controller || $action?->controller === $controller) {
+            return $action;
+        }
+
+        $id = $controller->getUniqueId();
+
+        return str_starts_with("{$route}/", "{$id}/")
+            ? $controller->createAction(substr($route, strlen($id) + 1))
+            : $action;
     }
 
     /**

@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace yii\debug\tests\module;
 
+use PDO;
 use PHPForge\Debug\CollectorInterface;
 use PHPUnit\Framework\Attributes\{DataProviderExternal, Group};
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Yii;
 use yii\base\Application;
 use yii\console\{Request, UnknownCommandException};
+use yii\db\Connection;
 use yii\debug\collectors\ConsoleCollector;
+use yii\debug\db\DebugPdoStatement;
 use yii\debug\Module;
 use yii\debug\tests\provider\ModuleConsoleProvider;
 use yii\debug\tests\support\stub\dispatcher\SetterComponent;
@@ -22,7 +25,7 @@ use function uniqid;
 
 /**
  * Unit tests for {@see Module} in a console application covering the bootstrap wiring, the {@see Module::$skipCommands}
- * gate, and the absence of routable debugger actions.
+ * gate with the database recording it stops, and the absence of routable debugger actions.
  *
  * {@see ModuleConsoleProvider} for test case data providers.
  */
@@ -121,6 +124,35 @@ final class ModuleConsoleTest extends TestCase
         );
     }
 
+    public function testBeforeRequestKeepsDatabaseRecordingForACapturedRoute(): void
+    {
+        $db = $this->bootModuleWithDatabase();
+
+        $this->beginCommand(['probe/run', 'alice']);
+
+        $db->createCommand('SELECT 1')->queryScalar();
+
+        self::assertCount(
+            1,
+            DebugPdoStatement::$rowCounts,
+            'Captured command must record the row count of its statement.',
+        );
+
+        DebugPdoStatement::$rowCounts = [];
+    }
+
+    public function testBeforeRequestSkipsACommandWithoutTheDatabaseCollector(): void
+    {
+        $module = $this->bootModule(['collectors' => ['db' => ['enabled' => false]]]);
+
+        $this->beginCommand(['help']);
+
+        self::assertFalse(
+            $module->getLogTarget()->enabled,
+            'Skipped command must disable the log target.',
+        );
+    }
+
     public function testBeforeRequestSkipsTheRoutesOfTheModuleUnderItsOwnId(): void
     {
         $module = $this->bootModule([], 'inspector');
@@ -162,6 +194,33 @@ final class ModuleConsoleTest extends TestCase
         self::assertNotNull(
             Captured::console(self::consoleCollector($module)),
             'Captured command must start the collectors.',
+        );
+    }
+
+    public function testBeforeRequestStopsDatabaseRecordingForASkippedRoute(): void
+    {
+        $db = $this->bootModuleWithDatabase();
+
+        DebugPdoStatement::$rowCounts = [7];
+
+        $this->beginCommand(['queue/listen']);
+
+        $db->createCommand('SELECT 1')->queryScalar();
+
+        self::assertSame(
+            [],
+            DebugPdoStatement::$rowCounts,
+            'Skipped command must keep no row count.',
+        );
+
+        $late = new Connection(['dsn' => 'sqlite::memory:']);
+
+        $late->open();
+
+        self::assertNotSame(
+            [DebugPdoStatement::class, []],
+            $late->pdo?->getAttribute(PDO::ATTR_STATEMENT_CLASS),
+            'Connection opened by a skipped command must not be hooked.',
         );
     }
 
@@ -276,10 +335,11 @@ final class ModuleConsoleTest extends TestCase
      * Builds and bootstraps the module in a console application exposing the probe controller.
      *
      * @param array<string, mixed> $config Module configuration.
+     * @param array<string, mixed> $appConfig Extra application configuration.
      */
-    private function bootModule(array $config = [], string $id = 'debug'): Module
+    private function bootModule(array $config = [], string $id = 'debug', array $appConfig = []): Module
     {
-        self::createConsoleApplication();
+        self::createConsoleApplication($appConfig);
 
         $module = new Module($id, null, ['dataPath' => sys_get_temp_dir() . '/debug-console-' . uniqid(), ...$config]);
 
@@ -288,6 +348,32 @@ final class ModuleConsoleTest extends TestCase
         $module->bootstrap(Yii::$app);
 
         return $module;
+    }
+
+    /**
+     * Bootstraps the module in a console application with an SQLite connection opened after the module, so the
+     * database collector hooks it.
+     */
+    private function bootModuleWithDatabase(): Connection
+    {
+        $this->bootModule(
+            [],
+            'debug',
+            [
+                'components' => [
+                    'db' => [
+                        'class' => Connection::class,
+                        'dsn' => 'sqlite::memory:',
+                    ],
+                ],
+            ],
+        );
+
+        $db = Yii::$app->getDb();
+
+        $db->open();
+
+        return $db;
     }
 
     private static function consoleCollector(Module $module): ConsoleCollector

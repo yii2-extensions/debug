@@ -49,10 +49,11 @@ With the module registered and bootstrapped in the console configuration, as in 
 [console recipe](examples.md#capture-console-commands), each command writes a capture to `dataPath`. The module adds no
 URL rules, toolbar or routes to a console application.
 
-`skipCommands` lists the routes that are not captured, matched with `*` wildcards; a command without a route matches as
-the application default route. It defaults to `Module::DEFAULT_SKIP_COMMANDS`: `help`, `serve`, `queue/listen` and
-`queue/run`, with the actions of `help` and `serve`. The module's own routes are always skipped. A configured list
-replaces the default, so extend it:
+`skipCommands` lists the routes that are not captured, matched with `*` wildcards against the route without its
+surrounding slashes, as Yii dispatches it; a command without a route matches as the application default route. It
+defaults to `Module::DEFAULT_SKIP_COMMANDS`: `help`, `serve`, `queue/listen` and `queue/run`, with the actions of `help`
+and `serve`. The module's own routes are always skipped. A skipped command starts no collector and records no database
+row counts, so a long-running worker keeps no debugger data. A configured list replaces the default, so extend it:
 
 ```php
 $config['modules']['debug']['skipCommands'] = [...\yii\debug\Module::DEFAULT_SKIP_COMMANDS, 'cron/*'];
@@ -61,11 +62,14 @@ $config['modules']['debug']['skipCommands'] = [...\yii\debug\Module::DEFAULT_SKI
 - The command line is rebuilt from the parsed route, arguments and options; `--name value` is written as `--name=value`.
   An option value is redacted when the capture policy denies the option name, as typed or in its camelCase form, or the
   option an alias stands for. A positional argument is redacted when the policy denies the name of the action parameter
-  that receives it. A secret passed to a parameter with an ordinary name stays visible; add that name to
-  `sensitiveKeys`. `key=value` fragments in the remaining values are redacted as in other diagnostic text.
+  that receives it. Aliases and parameter names come from the action the route names, also when its controller rejects
+  the command before the action runs or the command asks for `--help`. A secret passed to a parameter with an ordinary
+  name stays visible; add that name to `sensitiveKeys`. `key=value` fragments in the remaining values are redacted as in
+  other diagnostic text.
 - The process environment, `$_SERVER` and the command output are not captured. An uncaught exception is stored with its
   class, message, origin and stack frames, without the stack-trace text PHP renders, because that text repeats the
-  arguments of every call.
+  arguments of every call. `key=value` fragments in the message of every exception in its chain are redacted with the
+  capture policy, including the configured `sensitiveKeys`.
 - The exit code is the action's return value, or `1` when an uncaught exception ends the command. A command that stops
   the process itself, through `exit()` or `Yii::$app->end()`, is recorded with the status the response holds, which is
   `0` unless the command set it.

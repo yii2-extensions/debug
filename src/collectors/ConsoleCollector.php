@@ -18,8 +18,8 @@ use function getcwd;
  *
  * Records the command line, arguments and options as {@see ConsoleCommand} reads them, so their sensitive values are
  * redacted with the module capture policy. The uncaught exception is stored without the stack-trace text PHP renders,
- * which repeats the arguments of every call. The process environment, `$_SERVER` and the command output are never
- * captured.
+ * which repeats the arguments of every call, and the module capture policy redacts the message of every exception in
+ * its chain. The process environment, `$_SERVER` and the command output are never captured.
  */
 class ConsoleCollector extends Collector
 {
@@ -52,7 +52,9 @@ class ConsoleCollector extends Collector
             return null;
         }
 
-        $command = ConsoleCommand::read($request, $this->capturePolicy());
+        $policy = $this->capturePolicy();
+
+        $command = ConsoleCommand::read($request, $policy);
 
         return ConsoleSnapshot::capture(
             $command->command,
@@ -63,6 +65,7 @@ class ConsoleCollector extends Collector
             $command->exitCode,
             $command->exception,
             Coerce::string(getcwd()),
+            $policy,
         );
     }
 

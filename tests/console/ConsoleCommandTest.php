@@ -11,12 +11,13 @@ use yii\base\InlineAction;
 use yii\console\{Application, Request};
 use yii\debug\ConsoleCommand;
 use yii\debug\tests\provider\ConsoleCommandProvider;
-use yii\debug\tests\support\stub\command\{ProbeController, RunlessAction, TargetAction};
+use yii\debug\tests\support\stub\command\{HelpController, ProbeController, RunlessAction, TargetAction};
 use yii\debug\tests\support\{RunsConsoleCommands, TestCase};
 
 /**
  * Unit tests for {@see ConsoleCommand} covering the rebuilt command line, redaction of options, aliases and positional
- * arguments, the handler, the exit code, and route resolution.
+ * arguments, also for commands rejected before their action runs or handed to help, the handler, the exit code, and
+ * route resolution.
  *
  * {@see ConsoleCommandProvider} for test case data providers.
  */
@@ -51,7 +52,13 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadAppliesTheCapturePolicyToTypedOptionNames(): void
     {
-        $command = $this->runCommand(['probe/run', 'alice', '--api-token=abc']);
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '--api-token=abc',
+            ],
+        );
 
         self::assertSame(
             'php yii probe/run alice --api-token=[redacted]',
@@ -62,7 +69,14 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadCollectsVariadicArgumentsUnderTheParameterName(): void
     {
-        $command = $this->runCommand(['probe/push', 'origin', 'first', 'second']);
+        $command = $this->runCommand(
+            [
+                'probe/push',
+                'origin',
+                'first',
+                'second',
+            ],
+        );
 
         self::assertSame(
             [
@@ -84,7 +98,14 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadDescribesTheActionThatRan(): void
     {
-        $command = $this->runCommand(['probe/run', 'alice', '--label=nightly', '--force']);
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '--label=nightly',
+                '--force',
+            ],
+        );
 
         self::assertSame(
             'probe/run',
@@ -102,7 +123,10 @@ final class ConsoleCommandTest extends TestCase
             'Arguments must be keyed by parameter name.',
         );
         self::assertSame(
-            ['label' => 'nightly', 'force' => true],
+            [
+                'label' => 'nightly',
+                'force' => true,
+            ],
             $command->options,
             "Option without value must be 'true'.",
         );
@@ -154,7 +178,14 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadKeepsArgumentsNoParameterReceivesByPosition(): void
     {
-        $command = $this->runCommand(['probe/run', 'alice', 'hunter2', 'extra']);
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                'hunter2',
+                'extra',
+            ],
+        );
 
         self::assertSame(
             [
@@ -169,7 +200,13 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadKeepsArgumentsOfAnUnknownRouteByPosition(): void
     {
-        $command = $this->runCommand(['missing/route', 'one', 'password=two']);
+        $command = $this->runCommand(
+            [
+                'missing/route',
+                'one',
+                'password=two',
+            ],
+        );
 
         self::assertSame(
             'missing/route',
@@ -181,7 +218,10 @@ final class ConsoleCommandTest extends TestCase
             "No action must yield 'null'.",
         );
         self::assertSame(
-            [0 => 'one', 1 => 'password=[redacted]'],
+            [
+                0 => 'one',
+                1 => 'password=[redacted]',
+            ],
             $command->arguments,
             'Arguments must keep their positions and redact assignments.',
         );
@@ -214,7 +254,12 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadOmitsTheVariadicParameterWithoutValues(): void
     {
-        $command = $this->runCommand(['probe/push', 'origin']);
+        $command = $this->runCommand(
+            [
+                'probe/push',
+                'origin',
+            ],
+        );
 
         self::assertSame(
             ['target' => 'origin'],
@@ -223,9 +268,48 @@ final class ConsoleCommandTest extends TestCase
         );
     }
 
+    public function testReadRedactsAliasesOfACommandTheControllerRejects(): void
+    {
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '-s=hunter2',
+                '--bogus=1',
+            ],
+        );
+
+        self::assertSame(
+            'php yii probe/run alice -s=[redacted] --bogus=1',
+            $command->commandLine,
+            'Alias value must be redacted through its option.',
+        );
+        self::assertSame(
+            [
+                'secret' => '[redacted]',
+                'bogus' => '1',
+            ],
+            $command->options,
+            'Alias must be keyed by the option it stands for.',
+        );
+        self::assertSame(
+            ['probe/run', null],
+            [$command->command, $command->handler],
+            'Rejected command must name the route and no handler.',
+        );
+    }
+
     public function testReadRedactsAliasesThroughTheOptionTheyStandFor(): void
     {
-        $command = $this->runCommand(['probe/run', 'alice', '-s=hunter2', '-l=nightly', '-f']);
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '-s=hunter2',
+                '-l=nightly',
+                '-f',
+            ]
+        );
 
         self::assertSame(
             'php yii probe/run alice -s=[redacted] -l=nightly -f',
@@ -245,7 +329,12 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadRedactsAliasesUnknownToTheControllerByTheirOwnName(): void
     {
-        $command = $this->runCommand(['missing/route', '-token=abc']);
+        $command = $this->runCommand(
+            [
+                'missing/route',
+                '-token=abc',
+            ],
+        );
 
         self::assertSame(
             ['token' => '[redacted]'],
@@ -256,7 +345,14 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadRedactsOptionValuesPassedAfterTheName(): void
     {
-        $command = $this->runCommand(['probe/run', 'alice', '--secret', 'hunter2']);
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '--secret',
+                'hunter2',
+            ]
+        );
 
         self::assertSame(
             'php yii probe/run alice --secret=[redacted]',
@@ -267,6 +363,28 @@ final class ConsoleCommandTest extends TestCase
             ['secret' => '[redacted]'],
             $command->options,
             'Separated value must be redacted in the options.',
+        );
+    }
+
+    /**
+     * @param list<string> $params Command-line tokens after the program name.
+     */
+    #[DataProviderExternal(ConsoleCommandProvider::class, 'rejectedCommands')]
+    public function testReadRedactsPositionalArgumentsOfACommandTheControllerRejects(array $params): void
+    {
+        $command = $this->runCommand($params);
+
+        self::assertSame(
+            [
+                'name' => 'alice',
+                'password' => '[redacted]',
+            ],
+            $command->arguments,
+            'Arguments must be keyed by the parameters of the routed action.',
+        );
+        self::assertNull(
+            $command->handler,
+            "Action that never ran must yield 'null'.",
         );
     }
 
@@ -291,6 +409,48 @@ final class ConsoleCommandTest extends TestCase
             'php yii probe/run alice [redacted] --label=password=[redacted]',
             $command->commandLine,
             'Command line must carry no secret.',
+        );
+    }
+
+    public function testReadRedactsTheParametersOfACommandHandedToHelp(): void
+    {
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                'hunter2',
+                '-s=hunter2',
+                '--help',
+            ],
+            null,
+            ['controllerMap' => ['help' => HelpController::class]],
+        );
+
+        self::assertSame(
+            'php yii probe/run alice [redacted] -s=[redacted] --help',
+            $command->commandLine,
+            'Command line must carry no secret.',
+        );
+        self::assertSame(
+            [
+                'name' => 'alice',
+                'password' => '[redacted]',
+            ],
+            $command->arguments,
+            'Arguments must be keyed by the parameters of the routed action.',
+        );
+        self::assertSame(
+            [
+                'secret' => '[redacted]',
+                'help' => true,
+            ],
+            $command->options,
+            'Alias must be keyed by the option of the routed controller.',
+        );
+        self::assertSame(
+            ['help/index', HelpController::class . '::actionIndex()'],
+            [$command->command, $command->handler],
+            'Command and handler must name the help action that ran.',
         );
     }
 
@@ -335,7 +495,12 @@ final class ConsoleCommandTest extends TestCase
 
     public function testReadUsesTheActionRouteWhenTheDefaultActionRan(): void
     {
-        $command = $this->runCommand(['probe', 'alice']);
+        $command = $this->runCommand(
+            [
+                'probe',
+                'alice',
+            ],
+        );
 
         self::assertSame(
             'probe/run',
@@ -349,9 +514,36 @@ final class ConsoleCommandTest extends TestCase
         );
     }
 
+    #[DataProviderExternal(ConsoleCommandProvider::class, 'unrelatedControllers')]
+    public function testReadUsesTheActionThatRanWhenTheActiveControllerServesAnotherRoute(string|null $controller): void
+    {
+        $app = self::createConsoleApplication();
+
+        // A nested command that throws leaves its own controller active instead of the one of the requested route.
+        $app->controller = $controller === null ? null : new ProbeController($controller, $app);
+
+        $app->requestedAction = new InlineAction('run', new ProbeController('probe', $app), 'actionRun');
+
+        $command = $this->readCommand($app, ['probe/run', 'alice', 'hunter2']);
+
+        self::assertSame(
+            [
+                'name' => 'alice',
+                'password' => '[redacted]',
+            ],
+            $command->arguments,
+            'Arguments must be keyed by the parameters of the action that ran.',
+        );
+    }
+
     public function testReadYieldsAnEmptyCommandWhenTheCommandLineCannotBeParsed(): void
     {
-        $command = $this->runCommand(['probe/run', '--1x=hunter2']);
+        $command = $this->runCommand(
+            [
+                'probe/run',
+                '--1x=hunter2',
+            ],
+        );
 
         self::assertSame(
             'php yii',
@@ -374,8 +566,10 @@ final class ConsoleCommandTest extends TestCase
      * @param list<string> $params Command-line tokens after the program name.
      */
     #[DataProviderExternal(ConsoleCommandProvider::class, 'routes')]
-    public function testRouteReturnsTheRequestedRoute(array $params, string|null $expected): void
+    public function testRouteReturnsTheDispatchedRoute(array $params, string|null $expected): void
     {
+        self::createConsoleApplication();
+
         $request = new Request();
 
         $request->setParams($params);
@@ -383,7 +577,7 @@ final class ConsoleCommandTest extends TestCase
         self::assertSame(
             $expected,
             ConsoleCommand::route($request),
-            'Route must match the first command-line token.',
+            'Route must match the route the application dispatches.',
         );
     }
 
@@ -405,10 +599,11 @@ final class ConsoleCommandTest extends TestCase
      * Runs the command-line tokens in a console application exposing {@see ProbeController}, then reads them.
      *
      * @param list<string> $params Command-line tokens after the program name.
+     * @param array<string, mixed> $config Extra application configuration.
      */
-    private function runCommand(array $params, CapturePolicy|null $policy = null): ConsoleCommand
+    private function runCommand(array $params, CapturePolicy|null $policy = null, array $config = []): ConsoleCommand
     {
-        $app = self::createConsoleApplication();
+        $app = self::createConsoleApplication($config);
 
         self::handleCommandLine($app, $params);
 

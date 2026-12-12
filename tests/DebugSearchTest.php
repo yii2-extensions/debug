@@ -89,7 +89,13 @@ final class DebugSearchTest extends TestCase
         $this->setInaccessibleProperty(
             $engine,
             'conditions',
-            [['attribute' => 'value', 'operator' => '>', 'value' => '5']],
+            [
+                [
+                    'attribute' => 'value',
+                    'operator' => '>',
+                    'value' => '5',
+                ],
+            ],
         );
         $this->setInaccessibleProperty(
             $search,
@@ -106,7 +112,13 @@ final class DebugSearchTest extends TestCase
         $this->setInaccessibleProperty(
             $engine,
             'conditions',
-            [['attribute' => 'value', 'operator' => 'same', 'value' => 5.0]],
+            [
+                [
+                    'attribute' => 'value',
+                    'operator' => 'same',
+                    'value' => 5.0,
+                ],
+            ],
         );
 
         self::assertSame(
@@ -315,10 +327,15 @@ final class DebugSearchTest extends TestCase
             self::summary(['method' => 'CONSOLE', 'url' => 'php yii migrate/up', 'statusCode' => 0]),
             self::summary(['method' => 'GET']),
             self::summary(['method' => 'POST']),
+            self::summary(['method' => 'CONSOLE']),
         ];
 
         self::assertSame(
-            [1, 2, 3],
+            [
+                1,
+                3,
+                4,
+            ],
             [
                 (new DebugSearch())->search(['Debug' => ['console' => '1']], $records)->getTotalCount(),
                 (new DebugSearch())->search(['Debug' => ['console' => '0']], $records)->getTotalCount(),
@@ -333,6 +350,7 @@ final class DebugSearchTest extends TestCase
         $this->mockWebApplication();
 
         $provider = (new DebugSearch())->search([], []);
+
         $pagination = $provider->getPagination();
         $sort = $provider->getSort();
 

@@ -16,6 +16,7 @@ use ReflectionProperty;
 use Yii;
 use yii\base\Application;
 use yii\debug\{LogTarget, Module, Panel};
+use yii\debug\db\DebugPdoStatement;
 use yii\debug\panels\ProviderPanel;
 use yii\debug\storage\SnapshotStore;
 use yii\di\Container;
@@ -271,6 +272,9 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
         parent::tearDown();
 
         $this->destroyApplication();
+
+        // A skipped console command turns statement recording off for the whole process.
+        DebugPdoStatement::$recording = true;
 
         $_SERVER = self::$serverSnapshot ?? [];
         $_COOKIE = [];

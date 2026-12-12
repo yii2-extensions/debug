@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\panels\console;
 
+use PHPForge\Debug\Capture\CapturePolicy;
 use PHPForge\Debug\Storage\{DebugArray, ExceptionSnapshot, HydrationException, Json, PanelSnapshot, Payload};
 use SensitiveParameter;
 use Throwable;
@@ -54,7 +55,8 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
      *
      * Strings that are not valid UTF-8 are stored as their base64 representation. The exception keeps its class,
      * message, origin, and stack frames, but not the stack-trace text PHP renders, because that text repeats the
-     * arguments of every call, such as a secret passed as a positional argument.
+     * arguments of every call, such as a secret passed as a positional argument. The message of every exception in
+     * the chain is redacted with `$policy` on top of the default redaction.
      *
      * @param string $command Name or route of the command that ran.
      * @param string $commandLine Redacted command line.
@@ -64,6 +66,7 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
      * @param int $exitCode Exit code the command returned.
      * @param Throwable|null $exception Exception that ended the command, or `null` when there was none.
      * @param string $workingDirectory Directory the command ran in.
+     * @param CapturePolicy $policy Policy redacting the sensitive assignments in the exception messages.
      *
      * @return self Snapshot holding the captured values.
      */
@@ -79,6 +82,7 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
         #[SensitiveParameter]
         Throwable|null $exception,
         string $workingDirectory,
+        CapturePolicy $policy,
     ): self {
         return new self(
             Json::safeString($command),
@@ -87,7 +91,7 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
             DebugArray::capture($arguments),
             DebugArray::capture($options),
             $exitCode,
-            $exception === null ? null : self::exception($exception),
+            $exception === null ? null : self::exception($exception, $policy),
             Json::safeString($workingDirectory),
         );
     }
@@ -165,29 +169,39 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
      * Captures an exception and its previous chain without the stack-trace text.
      *
      * @param Throwable $exception Exception that ended the command.
+     * @param CapturePolicy $policy Policy redacting the sensitive assignments in the messages.
      *
-     * @return ExceptionSnapshot Exception whose text is its class and message alone.
+     * @return ExceptionSnapshot Exception whose text is its class and redacted message alone.
      */
-    private static function exception(#[SensitiveParameter] Throwable $exception): ExceptionSnapshot
-    {
-        return ExceptionSnapshot::fromArray(self::withoutTraceText(ExceptionSnapshot::fromThrowable($exception)));
+    private static function exception(
+        #[SensitiveParameter]
+        Throwable $exception,
+        CapturePolicy $policy,
+    ): ExceptionSnapshot {
+        return ExceptionSnapshot::fromArray(
+            self::withoutTraceText(ExceptionSnapshot::fromThrowable($exception), $policy),
+        );
     }
 
     /**
-     * Serializes an exception snapshot, replacing the text of every exception in the chain by its class and message.
+     * Serializes an exception snapshot, redacting the message of every exception in the chain and replacing its text
+     * by its class and that message.
      *
      * @param ExceptionSnapshot $exception Captured exception.
+     * @param CapturePolicy $policy Policy redacting the sensitive assignments in the messages.
      *
      * @return array<string, mixed> Serialized exception chain.
      */
-    private static function withoutTraceText(ExceptionSnapshot $exception): array
+    private static function withoutTraceText(ExceptionSnapshot $exception, CapturePolicy $policy): array
     {
+        $message = $policy->redactText($exception->getMessage());
         $previous = $exception->getPrevious();
 
         return [
             ...$exception->jsonSerialize(),
-            'toString' => "{$exception->getClass()}: {$exception->getMessage()}",
-            'previous' => $previous === null ? null : self::withoutTraceText($previous),
+            'message' => $message,
+            'toString' => "{$exception->getClass()}: {$message}",
+            'previous' => $previous === null ? null : self::withoutTraceText($previous, $policy),
         ];
     }
 }

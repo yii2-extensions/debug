@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\tests\collectors;
 
+use LogicException;
 use PHPForge\Debug\Capture\CapturePolicy;
 use PHPForge\Debug\Helper\SensitiveDataRedactor;
 use PHPUnit\Framework\Attributes\Group;
@@ -17,7 +18,7 @@ use function getcwd;
 
 /**
  * Unit tests for {@see ConsoleCollector} covering the console command snapshot, the uncaught exception, the module
- * capture policy, and the startup and web-request guards.
+ * capture policy applied to both, and the startup and web-request guards.
  */
 #[Group('collector')]
 #[Group('console')]
@@ -171,6 +172,46 @@ final class ConsoleCollectorTest extends TestCase
             'RuntimeException: Probe failed.',
             (string) $snapshot?->exception,
             'Exception text must hold the class and message alone.',
+        );
+    }
+
+    public function testCaptureRedactsTheUncaughtExceptionWithTheModuleCapturePolicy(): void
+    {
+        $app = self::createConsoleApplication();
+
+        self::handleCommandLine($app, ['probe/fail']);
+
+        $app->getErrorHandler()->exception = new RuntimeException(
+            'Sync failed: project_private_value=abc',
+            0,
+            new LogicException('Cause: project_private_value=def'),
+        );
+
+        $module = new Module('debug');
+
+        $module->sensitiveKeys = [
+            ...SensitiveDataRedactor::DEFAULT_KEYS,
+            'project_private_value',
+        ];
+
+        $collector = new ConsoleCollector();
+
+        $collector->module = $module;
+
+        $collector->startup();
+
+        $exception = Captured::console($collector)?->exception;
+
+        self::assertSame(
+            [
+                'RuntimeException: Sync failed: project_private_value=[redacted]',
+                'LogicException: Cause: project_private_value=[redacted]',
+            ],
+            [
+                (string) $exception,
+                (string) $exception?->getPrevious(),
+            ],
+            'Module sensitive keys must redact every message of the chain.',
         );
     }
 

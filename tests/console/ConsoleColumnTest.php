@@ -22,7 +22,7 @@ final class ConsoleColumnTest extends TestCase
     {
         self::assertSame(
             '<span class="yii-debug-badge yii-debug-badge-info">Yes</span>',
-            ConsoleColumn::cell(self::row('console', 'CONSOLE')),
+            ConsoleColumn::cell(self::row('console', 'CONSOLE', 'php yii migrate/up')),
             'Console run must be marked with a badge.',
         );
         self::assertSame(
@@ -60,6 +60,7 @@ final class ConsoleColumnTest extends TestCase
                 [
                     'web-1',
                     'web-2',
+                    'web-3',
                 ],
             ],
             [
@@ -70,26 +71,45 @@ final class ConsoleColumnTest extends TestCase
         );
     }
 
-    public function testMatchesOnlyTheConsoleMethod(): void
+    public function testMatchesNoWebRequestSentWithTheConsoleMethod(): void
+    {
+        self::assertSame(
+            [
+                false,
+                false,
+            ],
+            [
+                ConsoleColumn::matches(self::row('a', 'CONSOLE', 'https://example.test/?_method=CONSOLE')),
+                ConsoleColumn::matches(self::row('b', 'CONSOLE', '/site/index')),
+            ],
+            'A web URL must keep the row a web request.',
+        );
+    }
+
+    public function testMatchesOnlyTheConsoleMethodWithACommandLine(): void
     {
         self::assertSame(
             [
                 true,
+                true,
+                false,
                 false,
                 false,
             ],
             [
-                ConsoleColumn::matches(self::row('a', 'CONSOLE')),
-                ConsoleColumn::matches(self::row('b', 'console')),
-                ConsoleColumn::matches(self::row('c', 'GET')),
+                ConsoleColumn::matches(self::row('a', 'CONSOLE', 'php yii migrate/up')),
+                ConsoleColumn::matches(self::row('b', 'CONSOLE', 'php yii')),
+                ConsoleColumn::matches(self::row('c', 'console', 'php yii migrate/up')),
+                ConsoleColumn::matches(self::row('d', 'GET', 'php yii migrate/up')),
+                ConsoleColumn::matches(self::row('e', 'GET', 'https://example.test/')),
             ],
-            'Only the stored console method must match.',
+            'Only the console method stored with a command line must match.',
         );
     }
 
-    private static function row(string $tag, string $method): HistoryRow
+    private static function row(string $tag, string $method, string $url = 'https://example.test/'): HistoryRow
     {
-        return HistoryRow::fromSummary(RequestSummary::create($tag)->withRequest('', $method, '', 0.0));
+        return HistoryRow::fromSummary(RequestSummary::create($tag)->withRequest($url, $method, '', 0.0));
     }
 
     /**
@@ -99,9 +119,10 @@ final class ConsoleColumnTest extends TestCase
     {
         return [
             self::row('web-1', 'GET'),
-            self::row('console-1', 'CONSOLE'),
+            self::row('console-1', 'CONSOLE', 'php yii migrate/up'),
             self::row('web-2', 'POST'),
-            self::row('console-2', 'CONSOLE'),
+            self::row('console-2', 'CONSOLE', 'php yii queue/run'),
+            self::row('web-3', 'CONSOLE'),
         ];
     }
 

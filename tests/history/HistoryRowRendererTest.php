@@ -89,7 +89,7 @@ final class HistoryRowRendererTest extends TestCase
     public function testBuildRowOptionsFlagsFailedConsoleRunsWithDangerHighlight(): void
     {
         $options = HistoryRowRenderer::buildRowOptions(
-            self::row(['method' => 'CONSOLE', 'statusCode' => 1]),
+            self::consoleRow(['statusCode' => 1]),
             new DebugSearch(),
         );
 
@@ -107,7 +107,7 @@ final class HistoryRowRendererTest extends TestCase
     public function testBuildRowOptionsLeavesSuccessfulConsoleRunsUnflagged(): void
     {
         $options = HistoryRowRenderer::buildRowOptions(
-            self::row(['method' => 'CONSOLE', 'statusCode' => 0]),
+            self::consoleRow(['statusCode' => 0]),
             new DebugSearch(),
         );
 
@@ -132,6 +132,31 @@ final class HistoryRowRendererTest extends TestCase
         );
     }
 
+    public function testRenderCellsKeepAWebRequestSentWithTheConsoleMethodAsAWebRequest(): void
+    {
+        $row = self::row(
+            [
+                'method' => 'CONSOLE',
+                'url' => 'https://example.test/?_method=CONSOLE',
+                'statusCode' => 200,
+            ],
+        );
+
+        self::assertSame(
+            [
+                '<span class="yii-debug-method yii-debug-verb-other">CONSOLE</span>',
+                '<span class="yii-debug-badge yii-debug-status-2xx">200</span>',
+                'No',
+            ],
+            [
+                HistoryRowRenderer::renderMethodCell($row),
+                HistoryRowRenderer::renderStatusCell($row),
+                HistoryRowRenderer::renderConsoleCell($row),
+            ],
+            'Method, HTTP status and console mark must describe a web request.',
+        );
+    }
+
     public function testRenderConsoleCellMarksOnlyConsoleRuns(): void
     {
         self::assertSame(
@@ -140,7 +165,7 @@ final class HistoryRowRendererTest extends TestCase
                 'No',
             ],
             [
-                HistoryRowRenderer::renderConsoleCell(self::row(['method' => 'CONSOLE'])),
+                HistoryRowRenderer::renderConsoleCell(self::consoleRow()),
                 HistoryRowRenderer::renderConsoleCell(self::row(['method' => 'GET'])),
             ],
             'Console run must wear the badge; web request must stay plain.',
@@ -276,7 +301,7 @@ final class HistoryRowRendererTest extends TestCase
     {
         self::assertSame(
             '',
-            HistoryRowRenderer::renderMethodCell(self::row(['method' => 'CONSOLE'])),
+            HistoryRowRenderer::renderMethodCell(self::consoleRow()),
             'Console run holds no HTTP method.',
         );
     }
@@ -439,8 +464,8 @@ final class HistoryRowRendererTest extends TestCase
                 '<span class="yii-debug-badge yii-debug-status-none">–</span>',
             ],
             [
-                HistoryRowRenderer::renderStatusCell(self::row(['method' => 'CONSOLE', 'statusCode' => 0])),
-                HistoryRowRenderer::renderStatusCell(self::row(['method' => 'CONSOLE', 'statusCode' => 2])),
+                HistoryRowRenderer::renderStatusCell(self::consoleRow(['statusCode' => 0])),
+                HistoryRowRenderer::renderStatusCell(self::consoleRow(['statusCode' => 2])),
                 HistoryRowRenderer::renderStatusCell(self::row(['method' => 'GET', 'statusCode' => 0])),
             ],
             'Exit code must render as success or danger; HTTP rows keep their badges.',
@@ -633,6 +658,14 @@ final class HistoryRowRendererTest extends TestCase
         $this->destroyApplication();
 
         parent::tearDown();
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     */
+    private static function consoleRow(array $overrides = []): HistoryRow
+    {
+        return self::row(['method' => 'CONSOLE', 'url' => 'php yii migrate/up', ...$overrides]);
     }
 
     /**

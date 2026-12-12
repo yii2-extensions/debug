@@ -21,6 +21,14 @@ use PDOStatement;
 class DebugPdoStatement extends PDOStatement
 {
     /**
+     * Whether executed statements append their row count to {@see self::$rowCounts}.
+     *
+     * {@see \yii\debug\collectors\DbCollector::uninstrument()} turns recording off for a command the debugger does not
+     * capture, so statements already hooked stop recording; {@see \yii\debug\collectors\DbCollector::instrument()}
+     * turns it back on.
+     */
+    public static bool $recording = true;
+    /**
      * @var list<int|null> Row count per executed statement, appended in execution order; `null` marks a statement whose
      * execution threw, so later statements keep their sequence position.
      */
@@ -33,7 +41,8 @@ class DebugPdoStatement extends PDOStatement
     protected function __construct() {}
 
     /**
-     * Executes the prepared statement and records its row count in {@see self::$rowCounts}.
+     * Executes the prepared statement and, while {@see self::$recording} is on, records its row count in
+     * {@see self::$rowCounts}.
      *
      * A statement that throws still occupies a slot, holding `null`, because the Database panel aligns the list with
      * the trailing captured timings: skipping the failed statement would shift every later row count onto the wrong
@@ -47,6 +56,10 @@ class DebugPdoStatement extends PDOStatement
      */
     public function execute(array|null $params = null): bool
     {
+        if (!self::$recording) {
+            return parent::execute($params);
+        }
+
         try {
             $result = parent::execute($params);
         } catch (PDOException $exception) {

@@ -40,7 +40,13 @@ final class LogTargetConsoleTest extends TestCase
     #[RequiresFunction('posix_getpwuid')]
     public function testCollectSummaryDescribesTheConsoleCommand(): void
     {
-        $module = $this->runCommand(['probe/run', 'alice', '--secret=hunter2']);
+        $module = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '--secret=hunter2',
+            ],
+        );
         $summary = $this->invoke($module->getLogTarget(), 'collectSummary');
 
         $owner = posix_getpwuid(posix_getuid());
@@ -51,8 +57,20 @@ final class LogTargetConsoleTest extends TestCase
             'Summary must be captured.',
         );
         self::assertSame(
-            ['php yii probe/run alice --secret=[redacted]', 'CONSOLE', 3, false, $owner === false ? '' : $owner['name']],
-            [$summary->url, $summary->method, $summary->statusCode, $summary->ajax, $summary->ip],
+            [
+                'php yii probe/run alice --secret=[redacted]',
+                'CONSOLE',
+                3,
+                false,
+                $owner === false ? '' : $owner['name'],
+            ],
+            [
+                $summary->url,
+                $summary->method,
+                $summary->statusCode,
+                $summary->ajax,
+                $summary->ip,
+            ],
             'Summary must describe the command and the process owner.',
         );
     }
@@ -67,7 +85,12 @@ final class LogTargetConsoleTest extends TestCase
             true,
         );
 
-        $module = $this->runCommand(['probe/run', 'alice']);
+        $module = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+            ],
+        );
         $summary = $this->invoke($module->getLogTarget(), 'collectSummary');
 
         self::assertInstanceOf(
@@ -91,7 +114,12 @@ final class LogTargetConsoleTest extends TestCase
             false,
         );
 
-        $module = $this->runCommand(['probe/run', 'alice']);
+        $module = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+            ],
+        );
         $summary = $this->invoke($module->getLogTarget(), 'collectSummary');
 
         self::assertInstanceOf(
@@ -112,7 +140,11 @@ final class LogTargetConsoleTest extends TestCase
 
         $module = $this->runCommand(['probe/fail'], $app);
 
-        $app->getErrorHandler()->exception = new RuntimeException('Probe failed.');
+        $app
+            ->getErrorHandler()
+            ->exception = new RuntimeException(
+                'Probe failed.',
+            );
 
         $summary = $this->invoke($module->getLogTarget(), 'collectSummary');
 
@@ -128,9 +160,67 @@ final class LogTargetConsoleTest extends TestCase
         );
     }
 
+    public function testExportPersistsARejectedCommandWithoutTheSecret(): void
+    {
+        $module = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                'hunter2',
+                '-s=hunter2',
+                '--bogus=1',
+            ],
+        );
+
+        $logTarget = $module->getLogTarget();
+
+        $logTarget->export();
+
+        $files = glob("{$this->dataPath}/*");
+
+        self::assertIsArray(
+            $files,
+            'Data path must be listable.',
+        );
+        self::assertNotSame(
+            [],
+            $files,
+            'Export must write the capture.',
+        );
+
+        foreach ($files as $file) {
+            $content = file_get_contents($file);
+
+            self::assertIsString(
+                $content,
+                "Stored file '{$file}' must be readable.",
+            );
+            self::assertStringNotContainsString(
+                'hunter2',
+                $content,
+                "Stored file '{$file}' must not contain the secret.",
+            );
+        }
+
+        self::assertSame(
+            'php yii probe/run alice [redacted] -s=[redacted] --bogus=1',
+            $logTarget->loadManifest()[$logTarget->tag]->url ?? null,
+            'Manifest row must carry the redacted command line.',
+        );
+    }
+
     public function testExportPersistsTheCommandWithoutTheSecret(): void
     {
-        $module = $this->runCommand(['probe/run', 'alice', '--secret', 'hunter2', '-s=hunter2', 'hunter2']);
+        $module = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '--secret',
+                'hunter2',
+                '-s=hunter2',
+                'hunter2',
+            ],
+        );
 
         $logTarget = $module->getLogTarget();
 
@@ -165,8 +255,16 @@ final class LogTargetConsoleTest extends TestCase
         $entry = $logTarget->loadManifest()[$logTarget->tag] ?? null;
 
         self::assertSame(
-            ['CONSOLE', 'php yii probe/run alice --secret=[redacted] -s=[redacted] [redacted]', 3],
-            [$entry?->method, $entry?->url, $entry?->statusCode],
+            [
+                'CONSOLE',
+                'php yii probe/run alice --secret=[redacted] -s=[redacted] [redacted]',
+                3,
+            ],
+            [
+                $entry?->method,
+                $entry?->url,
+                $entry?->statusCode,
+            ],
             'Manifest row must describe the command.',
         );
 
@@ -195,7 +293,13 @@ final class LogTargetConsoleTest extends TestCase
 
     public function testWebDebuggerPresentsTheConsoleCapture(): void
     {
-        $module = $this->runCommand(['probe/run', 'alice', '--label=nightly']);
+        $module = $this->runCommand(
+            [
+                'probe/run',
+                'alice',
+                '--label=nightly',
+            ],
+        );
 
         $logTarget = $module->getLogTarget();
 
