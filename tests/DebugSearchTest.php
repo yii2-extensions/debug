@@ -27,6 +27,11 @@ final class DebugSearchTest extends TestCase
             $labels,
             "'tag' label must be defined.",
         );
+        self::assertSame(
+            'Console',
+            $labels['console'] ?? null,
+            "'console' label must name the Console column.",
+        );
         self::assertArrayHasKey(
             'processingTime',
             $labels,
@@ -84,7 +89,13 @@ final class DebugSearchTest extends TestCase
         $this->setInaccessibleProperty(
             $engine,
             'conditions',
-            [['attribute' => 'value', 'operator' => '>', 'value' => '5']],
+            [
+                [
+                    'attribute' => 'value',
+                    'operator' => '>',
+                    'value' => '5',
+                ],
+            ],
         );
         $this->setInaccessibleProperty(
             $search,
@@ -101,7 +112,13 @@ final class DebugSearchTest extends TestCase
         $this->setInaccessibleProperty(
             $engine,
             'conditions',
-            [['attribute' => 'value', 'operator' => 'same', 'value' => 5.0]],
+            [
+                [
+                    'attribute' => 'value',
+                    'operator' => 'same',
+                    'value' => 5.0,
+                ],
+            ],
         );
 
         self::assertSame(
@@ -153,7 +170,20 @@ final class DebugSearchTest extends TestCase
     {
         self::assertSame(
             [
-                [['tag', 'ip', 'method', 'ajax', 'url', 'statusCode', 'sqlCount', 'mailCount'], 'safe'],
+                [
+                    [
+                        'tag',
+                        'ip',
+                        'method',
+                        'ajax',
+                        'console',
+                        'url',
+                        'statusCode',
+                        'sqlCount',
+                        'mailCount',
+                    ],
+                    'safe',
+                ],
             ],
             (new DebugSearch())->rules(),
             'Every history filter must remain safe for mass assignment.',
@@ -289,11 +319,38 @@ final class DebugSearchTest extends TestCase
         );
     }
 
+    public function testSearchAppliesTheConsoleFilter(): void
+    {
+        $this->mockWebApplication();
+
+        $records = [
+            self::summary(['method' => 'CONSOLE', 'url' => 'php yii migrate/up', 'statusCode' => 0]),
+            self::summary(['method' => 'GET']),
+            self::summary(['method' => 'POST']),
+            self::summary(['method' => 'CONSOLE']),
+        ];
+
+        self::assertSame(
+            [
+                1,
+                3,
+                4,
+            ],
+            [
+                (new DebugSearch())->search(['Debug' => ['console' => '1']], $records)->getTotalCount(),
+                (new DebugSearch())->search(['Debug' => ['console' => '0']], $records)->getTotalCount(),
+                (new DebugSearch())->search(['Debug' => ['console' => '']], $records)->getTotalCount(),
+            ],
+            'Console filter must split console runs from web requests.',
+        );
+    }
+
     public function testSearchConfiguresPaginationAndEverySortableField(): void
     {
         $this->mockWebApplication();
 
         $provider = (new DebugSearch())->search([], []);
+
         $pagination = $provider->getPagination();
         $sort = $provider->getSort();
 

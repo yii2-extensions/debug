@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\widgets\history;
 
+use PHPForge\Debug\Theme\Css;
 use PHPForge\Debug\View\History\{HistoryCellRenderer, HistoryRow, HistoryScale, HistorySummary};
 use UIAwesome\Html\Palpable\A;
 use UIAwesome\Html\Phrasing\{Span, Strong};
@@ -12,6 +13,7 @@ use Yii;
 use yii\debug\GridViewConfig;
 use yii\debug\models\search\DebugSearch;
 use yii\debug\Module;
+use yii\debug\panels\console\ConsoleColumn;
 use yii\debug\panels\DbPanel;
 use yii\helpers\Url;
 
@@ -28,6 +30,8 @@ final class HistoryRowRenderer
      * Builds the `rowOptions` attribute map for one captured-request row. The `data-*` attributes feed the sidebar's
      * history cursor.
      *
+     * A console row is critical when its exit code is not `0`.
+     *
      * @param HistoryRow $row Typed history row.
      * @param DebugSearch $searchModel Search model deciding whether the row's status counts as critical.
      *
@@ -37,7 +41,7 @@ final class HistoryRowRenderer
     {
         return HistoryCellRenderer::buildRowAttributes(
             $row,
-            $searchModel->isCodeCritical($row->statusCode),
+            ConsoleColumn::matches($row) ? $row->statusCode !== 0 : $searchModel->isCodeCritical($row->statusCode),
         );
     }
 
@@ -51,6 +55,18 @@ final class HistoryRowRenderer
     public static function renderAjaxCell(HistoryRow $row): string
     {
         return HistoryCellRenderer::renderAjaxCell($row);
+    }
+
+    /**
+     * Renders the Console column cell: a badge for a console run and plain text for any other capture.
+     *
+     * @param HistoryRow $row Typed history row.
+     *
+     * @return string Rendered cell.
+     */
+    public static function renderConsoleCell(HistoryRow $row): string
+    {
+        return ConsoleColumn::cell($row);
     }
 
     /**
@@ -84,13 +100,15 @@ final class HistoryRowRenderer
     /**
      * Renders the method column cell as vocabulary-colored text, or an empty string when the method was not captured.
      *
+     * A console row holds no HTTP method, so its cell stays empty.
+     *
      * @param HistoryRow $row Typed history row.
      *
-     * @return string Rendered cell, or `''` when no method was captured.
+     * @return string Rendered cell, or `''` for a console row or when no method was captured.
      */
     public static function renderMethodCell(HistoryRow $row): string
     {
-        return HistoryCellRenderer::renderMethodCell($row);
+        return ConsoleColumn::matches($row) ? '' : HistoryCellRenderer::renderMethodCell($row);
     }
 
     /**
@@ -115,13 +133,22 @@ final class HistoryRowRenderer
      * Renders the status column cell as a tone badge of the HTTP status code, or a muted dash pill when the code was
      * not captured (`0`).
      *
+     * A console row shows its exit code instead: a success badge for `0` and a danger badge otherwise.
+     *
      * @param HistoryRow $row Typed history row.
      *
      * @return string Rendered cell.
      */
     public static function renderStatusCell(HistoryRow $row): string
     {
-        return HistoryCellRenderer::renderStatusCell($row);
+        if (!ConsoleColumn::matches($row)) {
+            return HistoryCellRenderer::renderStatusCell($row);
+        }
+
+        return Span::tag()
+            ->class(Css::BADGE . ' ' . Css::status($row->statusCode === 0 ? '2xx' : '5xx'))
+            ->content("{$row->statusCode}")
+            ->render();
     }
 
     /**

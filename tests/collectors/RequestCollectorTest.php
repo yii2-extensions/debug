@@ -5,17 +5,27 @@ declare(strict_types=1);
 namespace yii\debug\tests\collectors;
 
 use PHPForge\Debug\Helper\SensitiveDataRedactor;
-use PHPUnit\Framework\Attributes\{Group, TestWith};
+use PHPUnit\Framework\Attributes\{DataProviderExternal, Group, TestWith};
 use ReflectionMethod;
+use stdClass;
+use Xepozz\InternalMocker\MockerState;
 use Yii;
 use yii\base\{Action, InlineAction};
 use yii\debug\collectors\RequestCollector;
+use yii\debug\tests\provider\RequestCollectorProvider;
 use yii\debug\tests\support\{Captured, TestCase};
+use yii\debug\tests\support\stub\request\{BridgeRequest, ServerRequest, UploadedFile};
 use yii\web\{Controller, Session};
+
+use const UPLOAD_ERR_NO_FILE;
+use const UPLOAD_ERR_OK;
 
 /**
  * Unit tests for {@see RequestCollector} covering header capture, action narrowing, censor masking, response-header
- * aggregation, flash retrieval, superglobal normalization, and the startup/shutdown lifecycle.
+ * aggregation, flash retrieval, superglobal normalization, reads from a bound PSR-7 server request, and the
+ * startup/shutdown lifecycle.
+ *
+ * {@see RequestCollectorProvider} for test case data providers.
  */
 #[Group('collector')]
 #[Group('request')]
@@ -43,6 +53,50 @@ final class RequestCollectorTest extends TestCase
                 ],
             ),
             'A non-array request-header section must not prevent response-header censorship.',
+        );
+    }
+
+    public function testCaptureAppliesConfiguredCensorsToBoundPsr7RequestValues(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(
+                parsedBody: ['f' => 'post-marker'],
+                queryParams: ['q' => 'query-marker'],
+            ),
+        );
+
+        $collector->censoredVariableNames = [
+            '_POST',
+            'X-Secret',
+        ];
+
+        Yii::$app
+            ->getResponse()
+            ->getHeaders()
+            ->set('X-Secret', 'response-secret');
+
+        $saved = $this->captureData($collector);
+
+        $responseHeaders = $saved['responseHeaders'] ?? null;
+
+        self::assertSame(
+            '****',
+            $saved['POST'] ?? null,
+            'Censored body parameters must be masked.',
+        );
+        self::assertSame(
+            ['q' => 'query-marker'],
+            $saved['GET'] ?? null,
+            'Uncensored query parameters must remain visible.',
+        );
+        self::assertIsArray(
+            $responseHeaders,
+            'Response headers must remain an array.',
+        );
+        self::assertSame(
+            '****',
+            $responseHeaders['X-Secret'] ?? null,
+            'Censored response header must be masked.',
         );
     }
 
@@ -130,8 +184,14 @@ final class RequestCollectorTest extends TestCase
 
         $collector->censoredVariableNames = ['authorization'];
 
-        Yii::$app->getRequest()->getHeaders()->set('Authorization', 'Bearer secret');
-        Yii::$app->getRequest()->getHeaders()->set('X-Public', 'visible');
+        Yii::$app
+            ->getRequest()
+            ->getHeaders()
+            ->set('Authorization', 'Bearer secret');
+        Yii::$app
+            ->getRequest()
+            ->getHeaders()
+            ->set('X-Public', 'visible');
 
         $saved = $this->captureData($collector);
 
@@ -150,6 +210,20 @@ final class RequestCollectorTest extends TestCase
             'visible',
             $requestHeaders['x-public'] ?? null,
             'Unlisted request headers must remain visible.',
+        );
+    }
+
+    #[DataProviderExternal(RequestCollectorProvider::class, 'nonArrayParsedBodies')]
+    public function testCaptureCollapsesNonArrayParsedBodyToEmptyPost(object|null $parsedBody): void
+    {
+        $collector = $this->makeBoundCollector(new ServerRequest(parsedBody: $parsedBody));
+
+        $GLOBALS['_POST'] = ['stale' => 'post'];
+
+        self::assertSame(
+            [],
+            $this->captureData($collector)['POST'] ?? null,
+            "Non-array parsed body must yield '[]'.",
         );
     }
 
@@ -174,13 +248,46 @@ final class RequestCollectorTest extends TestCase
         );
     }
 
+    public function testCaptureDescribesUploadedFileLeavesWithoutAccessorsAsNull(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(
+                uploadedFiles: [
+                    'broken' => 'not-a-file',
+                    'opaque' => new stdClass(),
+                    'scalar' => 42,
+                ],
+            ),
+        );
+
+        $unknown = [
+            'name' => null,
+            'type' => null,
+            'error' => null,
+            'size' => null,
+        ];
+
+        self::assertSame(
+            [
+                'broken' => $unknown,
+                'opaque' => $unknown,
+                'scalar' => $unknown,
+            ],
+            $this->captureData($collector)['FILES'] ?? null,
+            "Every attribute a leaf does not provide must be 'null'.",
+        );
+    }
+
     public function testCaptureKeepsMultiValueHeaderAsArray(): void
     {
         $collector = $this->makeCollector();
 
         $request = Yii::$app->getRequest();
 
-        $request->getHeaders()->add('X-Multi', 'a')->add('X-Multi', 'b');
+        $request
+            ->getHeaders()
+            ->add('X-Multi', 'a')
+            ->add('X-Multi', 'b');
 
         $saved = $this->captureData($collector);
 
@@ -191,9 +298,73 @@ final class RequestCollectorTest extends TestCase
             "'requestHeaders' slot must be an array.",
         );
         self::assertSame(
-            ['a', 'b'],
+            [
+                'a',
+                'b',
+            ],
             $requestHeaders['x-multi'] ?? null,
             'Multi-value header must stay as a list.',
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $request Request component configuration.
+     */
+    #[DataProviderExternal(RequestCollectorProvider::class, 'unboundRequests')]
+    public function testCaptureKeepsSuperglobalSourcesWithoutBoundPsr7Request(array $request): void
+    {
+        $collector = $this->makeCollector(['request' => $request]);
+
+        MockerState::addCondition(
+            'yii\\debug\\collectors',
+            'headers_list',
+            [],
+            ['X-Classic: header-marker'],
+        );
+
+        Yii::$app->getResponse()->getHeaders()->set('X-Yii', 'response-marker');
+
+        $files = [
+            'doc' => [
+                'name' => 'a.txt',
+                'type' => 'text/plain',
+                'tmp_name' => '/tmp/php-upload',
+                'error' => UPLOAD_ERR_OK,
+                'size' => 5,
+            ],
+        ];
+
+        $GLOBALS['_FILES'] = $files;
+        $GLOBALS['_GET'] = ['q' => 'query-marker'];
+        $GLOBALS['_POST'] = ['f' => 'post-marker'];
+        $GLOBALS['_SERVER'] = ['SERVER_MARKER' => 'server-marker'];
+
+        $saved = $this->captureData($collector);
+
+        self::assertSame(
+            $files,
+            $saved['FILES'] ?? null,
+            'Uploads must come from the superglobal.',
+        );
+        self::assertSame(
+            ['q' => 'query-marker'],
+            $saved['GET'] ?? null,
+            'Query parameters must come from the superglobal.',
+        );
+        self::assertSame(
+            ['f' => 'post-marker'],
+            $saved['POST'] ?? null,
+            'Body parameters must come from the superglobal.',
+        );
+        self::assertSame(
+            ['SERVER_MARKER' => 'server-marker'],
+            $saved['SERVER'] ?? null,
+            'Server variables must come from the superglobal.',
+        );
+        self::assertSame(
+            ['X-Classic' => 'header-marker'],
+            $saved['responseHeaders'] ?? null,
+            "Response headers must come from 'headers_list()'.",
         );
     }
 
@@ -237,15 +408,210 @@ final class RequestCollectorTest extends TestCase
         );
     }
 
+    public function testCaptureReadsGlobalsForVariablesTheBoundRequestDoesNotProvide(): void
+    {
+        $collector = $this->makeBoundCollector(new stdClass());
+
+        $collector->displayVars = ['_FILES', '_GET', '_POST', '_SERVER'];
+
+        $GLOBALS['_FILES'] = ['doc' => ['name' => 'a.txt']];
+        $GLOBALS['_GET'] = ['q' => 'query-marker'];
+        $GLOBALS['_POST'] = ['f' => 'post-marker'];
+        $GLOBALS['_SERVER'] = ['SERVER_MARKER' => 'server-marker'];
+
+        $saved = $this->captureData($collector);
+
+        self::assertSame(
+            ['doc' => ['name' => 'a.txt']],
+            $saved['FILES'] ?? null,
+            'Uploads must fall back to the superglobal.',
+        );
+        self::assertSame(
+            ['q' => 'query-marker'],
+            $saved['GET'] ?? null,
+            'Query parameters must fall back to the superglobal.',
+        );
+        self::assertSame(
+            ['f' => 'post-marker'],
+            $saved['POST'] ?? null,
+            'Body parameters must fall back to the superglobal.',
+        );
+        self::assertSame(
+            ['SERVER_MARKER' => 'server-marker'],
+            $saved['SERVER'] ?? null,
+            'Server variables must fall back to the superglobal.',
+        );
+    }
+
+    public function testCaptureReadsRequestVariablesFromBoundPsr7Request(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(
+                cookieParams: ['theme' => 'dark'],
+                parsedBody: ['f' => 'post-marker'],
+                queryParams: ['q' => 'query-marker'],
+                serverParams: ['SERVER_MARKER' => 'request-server'],
+            ),
+        );
+
+        $collector->displayVars = ['_FILES', '_GET', '_POST', '_SERVER', '_SESSION', '_UNDEFINED'];
+
+        $GLOBALS['_FILES'] = ['stale' => ['name' => 'stale.txt']];
+        $GLOBALS['_GET'] = ['stale' => 'query'];
+        $GLOBALS['_POST'] = ['stale' => 'post'];
+        $GLOBALS['_SERVER'] = ['SERVER_MARKER' => 'process-server'];
+
+        $_SESSION = ['marker' => 'session-marker'];
+
+        $saved = $this->captureData($collector);
+
+        $_SESSION = [];
+
+        self::assertSame(
+            [],
+            $saved['FILES'] ?? null,
+            'Uploads must come from the bound request.',
+        );
+        self::assertSame(
+            ['q' => 'query-marker'],
+            $saved['GET'] ?? null,
+            'Query parameters must come from the bound request.',
+        );
+        self::assertSame(
+            ['f' => 'post-marker'],
+            $saved['POST'] ?? null,
+            'Body parameters must come from the parsed body.',
+        );
+        self::assertSame(
+            ['SERVER_MARKER' => 'request-server'],
+            $saved['SERVER'] ?? null,
+            'Server variables must come from the bound request.',
+        );
+        self::assertSame(
+            ['marker' => 'session-marker'],
+            $saved['SESSION'] ?? null,
+            'Session data must still come from the superglobal.',
+        );
+        self::assertSame(
+            [],
+            $saved['UNDEFINED'] ?? null,
+            "A variable missing from both sources must yield '[]'.",
+        );
+    }
+
+    public function testCaptureReadsResponseHeadersFromYiiResponseWhenPsr7RequestIsBound(): void
+    {
+        $collector = $this->makeBoundCollector(new ServerRequest());
+
+        MockerState::addCondition(
+            'yii\\debug\\collectors',
+            'headers_list',
+            [],
+            ['X-Classic: header-marker'],
+        );
+
+        $headers = Yii::$app->getResponse()->getHeaders();
+
+        $headers->set('x-lab-marker', 'one');
+        $headers->add('X-Multi', 'a');
+        $headers->add('X-Multi', 'b');
+
+        self::assertSame(
+            [
+                'X-Lab-Marker' => 'one',
+                'X-Multi' => [
+                    'a',
+                    'b',
+                ],
+            ],
+            $this->captureData($collector)['responseHeaders'] ?? null,
+            'Headers must come from the Yii response, named as Yii sends them.',
+        );
+    }
+
+    public function testCaptureReadsUploadedFilesInFilesLayoutFromBoundPsr7Request(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(
+                uploadedFiles: [
+                    'single' => new UploadedFile('a.txt', 'text/plain', UPLOAD_ERR_OK, 5),
+                    'docs' => [
+                        new UploadedFile('b.txt', 'text/plain', UPLOAD_ERR_OK, 3),
+                        new UploadedFile('c.txt', 'text/plain', UPLOAD_ERR_OK, 4),
+                    ],
+                    'form' => [
+                        'avatar' => new UploadedFile('d.png', 'image/png', UPLOAD_ERR_OK, 3),
+                        'missing' => new UploadedFile(null, null, UPLOAD_ERR_NO_FILE, null),
+                    ],
+                ],
+            ),
+        );
+
+        self::assertSame(
+            [
+                'single' => [
+                    'name' => 'a.txt',
+                    'type' => 'text/plain',
+                    'error' => UPLOAD_ERR_OK,
+                    'size' => 5,
+                ],
+                'docs' => [
+                    'name' => [
+                        'b.txt',
+                        'c.txt',
+                    ],
+                    'type' => [
+                        'text/plain',
+                        'text/plain',
+                    ],
+                    'error' => [
+                        UPLOAD_ERR_OK,
+                        UPLOAD_ERR_OK,
+                    ],
+                    'size' => [
+                        3,
+                        4,
+                    ],
+                ],
+                'form' => [
+                    'name' => [
+                        'avatar' => 'd.png',
+                        'missing' => null,
+                    ],
+                    'type' => [
+                        'avatar' => 'image/png',
+                        'missing' => null,
+                    ],
+                    'error' => [
+                        'avatar' => UPLOAD_ERR_OK,
+                        'missing' => UPLOAD_ERR_NO_FILE,
+                    ],
+                    'size' => [
+                        'avatar' => 3,
+                        'missing' => null,
+                    ],
+                ],
+            ],
+            $this->captureData($collector)['FILES'] ?? null,
+            'Nested uploads must keep the attribute-first layout PHP uses.',
+        );
+    }
+
     public function testCaptureRedactsDefaultHeaderBodyAndSuperglobalSecrets(): void
     {
         $collector = $this->makeCollector();
 
-        $collector->displayVars = ['_GET', '_COOKIE', '_SERVER'];
+        $collector->displayVars = [
+            '_GET',
+            '_COOKIE',
+            '_SERVER',
+        ];
 
         $request = Yii::$app->getRequest();
 
-        $request->getHeaders()->set('Authorization', 'Bearer header-secret');
+        $request
+            ->getHeaders()
+            ->set('Authorization', 'Bearer header-secret');
         $request->setRawBody('{"password":"body-secret"}');
         $request->setBodyParams(['password' => 'body-secret']);
 
@@ -346,6 +712,100 @@ final class RequestCollectorTest extends TestCase
         );
     }
 
+    public function testCaptureRedactsSensitiveValuesFromBoundPsr7Request(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(
+                cookieParams: ['theme' => 'dark'],
+                parsedBody: [
+                    'password' => 'body-secret',
+                    'title' => 'visible',
+                ],
+                queryParams: [
+                    'page' => '2',
+                    'token' => 'query-secret',
+                ],
+                serverParams: [
+                    'DATABASE_HOST' => 'database.internal',
+                    'DB_PASSWORD' => 'database-secret',
+                    'HTTP_COOKIE' => 'theme=dark',
+                ],
+                uploadedFiles: [
+                    'api_token' => new UploadedFile('token.txt', 'text/plain', UPLOAD_ERR_OK, 6),
+                ],
+            ),
+        );
+
+        $saved = $this->captureData($collector);
+
+        $files = $saved['FILES'] ?? null;
+        $post = $saved['POST'] ?? null;
+        $query = $saved['GET'] ?? null;
+        $server = $saved['SERVER'] ?? null;
+
+        self::assertIsArray(
+            $files,
+            'Uploads must remain an array.',
+        );
+        self::assertIsArray(
+            $post,
+            'Body parameters must remain an array.',
+        );
+        self::assertIsArray(
+            $query,
+            'Query parameters must remain an array.',
+        );
+        self::assertIsArray(
+            $server,
+            'Server variables must remain an array.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $saved['COOKIE'] ?? null,
+            'Cookie collections must be redacted whole.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $post['password'] ?? null,
+            'Body passwords must be redacted.',
+        );
+        self::assertSame(
+            'visible',
+            $post['title'] ?? null,
+            'Non-sensitive body parameters must remain visible.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $query['token'] ?? null,
+            'Query tokens must be redacted.',
+        );
+        self::assertSame(
+            '2',
+            $query['page'] ?? null,
+            'Non-sensitive query parameters must remain visible.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $server['DB_PASSWORD'] ?? null,
+            'Environment-style passwords must be redacted.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $server['HTTP_COOKIE'] ?? null,
+            'The raw cookie header must be redacted.',
+        );
+        self::assertSame(
+            'database.internal',
+            $server['DATABASE_HOST'] ?? null,
+            'Non-credential server variables must remain visible.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $files['api_token'] ?? null,
+            'Uploads under a credential field name must be redacted.',
+        );
+    }
+
     public function testCaptureReturnsNullAfterShutdown(): void
     {
         $collector = $this->makeCollector();
@@ -402,7 +862,10 @@ final class RequestCollectorTest extends TestCase
         );
 
         self::assertSame(
-            ['route' => 'site/index', 'statusCode' => 200],
+            [
+                'route' => 'site/index',
+                'statusCode' => 200,
+            ],
             $masked,
             'Unmatched keys must round-trip unchanged.',
         );
@@ -534,6 +997,61 @@ final class RequestCollectorTest extends TestCase
         self::assertTrue(
             $visibility === 'public' ? $entry->isPublic() : $entry->isProtected(),
             "{$class}::{$method} must retain {$visibility} access for consuming applications.",
+        );
+    }
+
+    public function testGetFlashesIgnoresClosedSessionWithoutBoundPsr7Request(): void
+    {
+        $collector = $this->makeCollector(['session' => ['class' => Session::class]]);
+
+        $session = Yii::$app->session;
+
+        $session->open();
+        $session->removeAll();
+        $session->setFlash('notice', 'Saved.');
+        $session->close();
+
+        $flashes = $this->invoke(
+            $collector,
+            'getFlashes',
+        );
+
+        $session->open();
+        $session->destroy();
+
+        self::assertSame(
+            [],
+            $flashes,
+            "A closed session must yield '[]'.",
+        );
+    }
+
+    public function testGetFlashesReadsClosedSessionWhenPsr7RequestIsBound(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(),
+            ['session' => ['class' => Session::class]],
+        );
+
+        $session = Yii::$app->session;
+
+        $session->open();
+        $session->removeAll();
+        $session->setFlash('notice', 'Saved.');
+        $session->close();
+
+        $flashes = $this->invoke(
+            $collector,
+            'getFlashes',
+        );
+
+        $session->open();
+        $session->destroy();
+
+        self::assertSame(
+            ['notice' => 'Saved.'],
+            $flashes,
+            'Flashes must be read from the data the closed session keeps.',
         );
     }
 
@@ -699,11 +1217,23 @@ final class RequestCollectorTest extends TestCase
         $headers = $this->invoke(
             $collector,
             'normalizeResponseHeaders',
-            [['X-Foo: a', 'X-Foo: b', 'X-Foo: c']],
+            [
+                [
+                    'X-Foo: a',
+                    'X-Foo: b',
+                    'X-Foo: c',
+                ],
+            ],
         );
 
         self::assertSame(
-            ['X-Foo' => ['a', 'b', 'c']],
+            [
+                'X-Foo' => [
+                    'a',
+                    'b',
+                    'c',
+                ],
+            ],
             $headers,
             'Duplicate names must aggregate into a list.',
         );
@@ -716,11 +1246,25 @@ final class RequestCollectorTest extends TestCase
         $headers = $this->invoke(
             $collector,
             'normalizeResponseHeaders',
-            [['X-Foo: a', 'X-Foo: b', 'X-Foo: c', 'X-Foo: d']],
+            [
+                [
+                    'X-Foo: a',
+                    'X-Foo: b',
+                    'X-Foo: c',
+                    'X-Foo: d',
+                ],
+            ],
         );
 
         self::assertSame(
-            ['X-Foo' => ['a', 'b', 'c', 'd']],
+            [
+                'X-Foo' => [
+                    'a',
+                    'b',
+                    'c',
+                    'd',
+                ],
+            ],
             $headers,
             'Third+ duplicate values must append to the existing list.',
         );
@@ -735,7 +1279,12 @@ final class RequestCollectorTest extends TestCase
         $headers = $this->invoke(
             $collector,
             'normalizeResponseHeaders',
-            [['Content-Type: application/json', 'X-Secret: sensitive']],
+            [
+                [
+                    'Content-Type: application/json',
+                    'X-Secret: sensitive',
+                ],
+            ],
         );
 
         self::assertIsArray(
@@ -761,7 +1310,12 @@ final class RequestCollectorTest extends TestCase
         $headers = $this->invoke(
             $collector,
             'normalizeResponseHeaders',
-            [['HTTP/1.1 200 OK', 'X-Foo: bar']],
+            [
+                [
+                    'HTTP/1.1 200 OK',
+                    'X-Foo: bar',
+                ],
+            ],
         );
 
         self::assertIsArray(
@@ -794,13 +1348,37 @@ final class RequestCollectorTest extends TestCase
     public function testNormalizeTopLevelDataDropsIntKeyedEntries(): void
     {
         self::assertSame(
-            ['route' => 'site/index', 'statusCode' => 200],
+            [
+                'route' => 'site/index',
+                'statusCode' => 200,
+            ],
             $this->invokeStatic(
                 RequestCollector::class,
                 'normalizeTopLevelData',
-                [['route' => 'site/index', 0 => 'drop-me', 'statusCode' => 200]],
+                [
+                    [
+                        'route' => 'site/index',
+                        0 => 'drop-me',
+                        'statusCode' => 200,
+                    ],
+                ],
             ),
             'Int-keyed entries must be dropped.',
+        );
+    }
+
+    public function testPsr7VariableReadsCookieParamsFromBoundRequest(): void
+    {
+        $GLOBALS['_COOKIE'] = ['stale' => 'cookie'];
+
+        self::assertSame(
+            ['theme' => 'dark'],
+            $this->invokeStatic(
+                RequestCollector::class,
+                'psr7Variable',
+                [new ServerRequest(cookieParams: ['theme' => 'dark']), '_COOKIE'],
+            ),
+            'Cookies must come from the bound request.',
         );
     }
 
@@ -821,6 +1399,27 @@ final class RequestCollectorTest extends TestCase
         );
 
         return $snapshot->data();
+    }
+
+    /**
+     * Creates a started collector whose request exposes a bound PSR-7 server request, as the bridge request does.
+     *
+     * @param object $psr7Request Value returned as the bound PSR-7 server request.
+     * @param array<string, mixed> $components Extra application components.
+     *
+     * @return RequestCollector Started collector.
+     */
+    private function makeBoundCollector(object $psr7Request, array $components = []): RequestCollector
+    {
+        return $this->makeCollector(
+            [
+                'request' => [
+                    'class' => BridgeRequest::class,
+                    'psr7Request' => $psr7Request,
+                ],
+                ...$components,
+            ],
+        );
     }
 
     /**

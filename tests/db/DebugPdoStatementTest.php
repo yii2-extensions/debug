@@ -13,7 +13,7 @@ use yii\debug\tests\support\TestCase;
 
 /**
  * Unit tests for {@see DebugPdoStatement} covering the row-count capture hook invoked after every prepared statement
- * execution.
+ * execution, and its recording switch.
  */
 #[Group('db')]
 final class DebugPdoStatementTest extends TestCase
@@ -43,6 +43,7 @@ final class DebugPdoStatementTest extends TestCase
         );
 
         $rowCounts = DebugPdoStatement::$rowCounts;
+
         DebugPdoStatement::$rowCounts = [];
 
         self::assertCount(
@@ -76,7 +77,9 @@ final class DebugPdoStatementTest extends TestCase
         try {
             $failing->execute([':label' => null]);
 
-            self::fail('The NOT NULL constraint must reject the statement.');
+            self::fail(
+                'The NOT NULL constraint must reject the statement.',
+            );
         } catch (PDOException) {
             // The rethrown driver failure is the trigger; the recorded slot is asserted below.
         }
@@ -94,12 +97,50 @@ final class DebugPdoStatementTest extends TestCase
         );
 
         $rowCounts = DebugPdoStatement::$rowCounts;
+
         DebugPdoStatement::$rowCounts = [];
 
         self::assertSame(
-            [null, 1],
+            [
+                null,
+                1,
+            ],
             $rowCounts,
             'A failed statement must hold its slot so later counts stay aligned.',
+        );
+    }
+
+    public function testExecuteRecordsNothingWhileRecordingIsOff(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [DebugPdoStatement::class]);
+        $pdo->exec('CREATE TABLE rowcounts (id INTEGER PRIMARY KEY, label TEXT NOT NULL)');
+
+        $insert = $pdo->prepare('INSERT INTO rowcounts (label) VALUES (:label)');
+
+        self::assertInstanceOf(
+            DebugPdoStatement::class,
+            $insert,
+            'Prepared statements must use the debug wrapper.',
+        );
+
+        DebugPdoStatement::$recording = false;
+
+        self::assertTrue(
+            $insert->execute([':label' => 'first']),
+            'Statement must still run.',
+        );
+        self::assertSame(
+            [],
+            DebugPdoStatement::$rowCounts,
+            'No row count must be recorded.',
+        );
+        self::assertSame(
+            1,
+            $insert->rowCount(),
+            'Row must be written.',
         );
     }
 

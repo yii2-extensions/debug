@@ -11,6 +11,7 @@ use PHPForge\Debug\View\History\HistoryRow;
 use PHPForge\Debug\View\ViewMessage;
 use yii\data\ArrayDataProvider;
 use yii\debug\GridViewConfig;
+use yii\debug\panels\console\{ConsoleColumn, ConsoleMessage};
 
 use function array_map;
 
@@ -23,6 +24,10 @@ class DebugSearch extends Base
      * Submitted value for the `ajax` filter (exact match).
      */
     public string $ajax = '';
+    /**
+     * Submitted value for the `console` filter: `'1'` keeps the console runs and `'0'` the other captures.
+     */
+    public string $console = '';
     /**
      * Submitted value for the `ip` filter (substring match).
      */
@@ -67,6 +72,7 @@ class DebugSearch extends Base
             'ip' => ViewMessage::IP->value,
             'method' => ViewMessage::METHOD->value,
             'ajax' => ViewMessage::AJAX->value,
+            'console' => ConsoleMessage::TITLE->value,
             'url' => ViewMessage::URL->value,
             'statusCode' => ViewMessage::STATUS->value,
             'sqlCount' => 'Query Count',
@@ -106,7 +112,7 @@ class DebugSearch extends Base
     public function rules(): array
     {
         return [
-            [['tag', 'ip', 'method', 'ajax', 'url', 'statusCode', 'sqlCount', 'mailCount'], 'safe'],
+            [['tag', 'ip', 'method', 'ajax', 'console', 'url', 'statusCode', 'sqlCount', 'mailCount'], 'safe'],
         ];
     }
 
@@ -156,7 +162,7 @@ class DebugSearch extends Base
         $this->addCondition('sqlCount');
         $this->addCondition('mailCount');
 
-        $dataProvider->allModels = $this->filter($rows);
+        $dataProvider->allModels = ConsoleColumn::filter($this->filter($rows), $this->console);
 
         return $dataProvider;
     }

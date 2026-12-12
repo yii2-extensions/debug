@@ -14,8 +14,10 @@ use PHPForge\Debug\Storage\{
 use ReflectionClass;
 use ReflectionProperty;
 use Yii;
-use yii\base\Application;
+use yii\base\{Application, Event};
+use yii\db\Connection;
 use yii\debug\{LogTarget, Module, Panel};
+use yii\debug\db\DebugPdoStatement;
 use yii\debug\panels\ProviderPanel;
 use yii\debug\storage\SnapshotStore;
 use yii\di\Container;
@@ -272,8 +274,17 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
 
         $this->destroyApplication();
 
+        // Class-level listeners outlive the application, even when the test never flushes the log target.
+        Event::off(Connection::class, Connection::EVENT_AFTER_OPEN);
+
+        DebugPdoStatement::$recording = true;
+        DebugPdoStatement::$rowCounts = [];
+
         $_SERVER = self::$serverSnapshot ?? [];
+        $_COOKIE = [];
+        $_FILES = [];
         $_GET = [];
+        $_POST = [];
     }
 
     /**

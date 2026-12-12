@@ -528,6 +528,37 @@ final class DbCollectorTest extends TestCase
         DebugPdoStatement::$rowCounts = [];
     }
 
+    public function testInstrumentResumesRecordingAfterUninstrument(): void
+    {
+        $db = $this->makeSqliteConnection();
+
+        $db->open();
+
+        $this->mockWebApplication(['components' => ['db' => $db]]);
+
+        // Debug modules built earlier in the process may still listen for opening connections; start from a clean
+        // registration so the listener under test is the only one left.
+        Event::off(Connection::class, Connection::EVENT_AFTER_OPEN);
+
+        $collector = new DbCollector();
+
+        $collector->instrument();
+        $collector->uninstrument();
+        $collector->instrument();
+
+        $db
+            ->createCommand('SELECT 1')
+            ->queryScalar();
+
+        self::assertCount(
+            1,
+            DebugPdoStatement::$rowCounts,
+            'Installing the hook again must resume recording.',
+        );
+
+        $collector->uninstrument();
+    }
+
     public function testModuleInstrumentsTheCollectorWhileInitializing(): void
     {
         $db = $this->makeSqliteConnection();
@@ -789,6 +820,57 @@ final class DbCollectorTest extends TestCase
             in_array('xxh3', hash_algos(), true) ? 'xxh3' : 'crc32',
             $first,
             'The preferred available algorithm must be selected.',
+        );
+    }
+
+    public function testUninstrumentStopsRecordingAndDiscardsTheCounts(): void
+    {
+        $db = $this->makeSqliteConnection();
+
+        $db->open();
+
+        $this->mockWebApplication(['components' => ['db' => $db]]);
+
+        // Debug modules built earlier in the process may still listen for opening connections; start from a clean
+        // registration so the listener under test is the only one left.
+        Event::off(Connection::class, Connection::EVENT_AFTER_OPEN);
+
+        $collector = new DbCollector();
+
+        $collector->instrument();
+
+        $db->createCommand('SELECT 1')->queryScalar();
+
+        self::assertCount(
+            1,
+            DebugPdoStatement::$rowCounts,
+            'Hooked statement must record its row count.',
+        );
+
+        $collector->uninstrument();
+
+        self::assertSame(
+            [],
+            DebugPdoStatement::$rowCounts,
+            'Recorded counts must be discarded.',
+        );
+
+        $db->createCommand('SELECT 1')->queryScalar();
+
+        self::assertSame(
+            [],
+            DebugPdoStatement::$rowCounts,
+            'Statement of a hooked connection must stop recording.',
+        );
+
+        $late = $this->makeSqliteConnection();
+
+        $late->open();
+
+        self::assertNotSame(
+            [DebugPdoStatement::class, []],
+            $late->pdo?->getAttribute(PDO::ATTR_STATEMENT_CLASS),
+            'Connection opened afterwards must not be hooked.',
         );
     }
 

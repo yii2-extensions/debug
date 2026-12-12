@@ -15,7 +15,7 @@ use yii\base\Model;
 use yii\di\Instance;
 use yii\helpers\VarDumper;
 use yii\rbac\{BaseManager, Item};
-use yii\web\{IdentityInterface, User};
+use yii\web\{IdentityInterface, Request, User};
 
 use function array_filter;
 use function array_keys;
@@ -114,12 +114,12 @@ class UserCollector extends Collector
     /**
      * Snapshots the identity attributes, the RBAC roles, and the permissions for the active user.
      *
-     * @return UserSnapshot|null Captured identity or Guest payload; `null` when the collector never started or the
-     * user component cannot be resolved.
+     * @return UserSnapshot|null Captured identity or Guest payload; `null` when the collector never started, the
+     * application handles no web request, or the user component cannot be resolved.
      */
     protected function snapshot(): UserSnapshot|null
     {
-        if (!$this->isStarted()) {
+        if (!$this->isStarted() || !Yii::$app->get('request') instanceof Request) {
             return null;
         }
 

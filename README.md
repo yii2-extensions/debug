@@ -27,7 +27,7 @@
 
 <p align="center">
     <strong>Debugger and toolbar for Yii2 applications</strong><br>
-    <em>Pico-inspired UI, scoped CSS, light/dark mode, and 14 inspection panels</em>
+    <em>Pico-inspired UI, scoped CSS, light/dark mode, and 15 inspection panels</em>
 </p>
 
 <picture>
@@ -98,11 +98,15 @@ Open the `debug/index` route to browse retained requests. Select two captures in
 panel changes, then open either capture for its details. Comparison shows structural counts without exposing panel
 values.
 
+To capture console commands as well, register the module in the console configuration as shown in the
+[usage examples](https://github.com/yii2-extensions/debug/blob/main/docs/examples.md#capture-console-commands). History
+then marks each console run in its Console column, with its redacted command line and exit code.
+
 ## Configuration
 
 The module runs with no options: up to 50 retained requests, captures under `@runtime/debug`, and a bottom toolbar. See
 the [configuration reference](docs/configuration.md) for custom collectors and panels, the Inertia and Vite providers,
-database capture, IDE links, and the standalone router.
+database capture, worker runtimes, console commands, IDE links, and the standalone router.
 
 Debug Core ships compiled assets through Composer. Consumers do not need Node.js, Foxy or an npm asset alias for the
 debugger; frontend source development remains in `php-forge/debug-core`.
@@ -112,10 +116,10 @@ debugger; frontend source development remains in `php-forge/debug-core`.
 The toolbar and debugger routes allow `127.0.0.1` and `::1` by default. Add only trusted development addresses to
 `allowedIPs`; never expose the debugger publicly. A `checkAccessCallback` can further restrict allowed requests.
 
-Request, identity, and queue captures redact common sensitive fields, and so do Inertia captures registered with the
-capture-policy closure shown in the configuration reference. In Logs, the log message is not redacted; the PSR-3 context
-is redacted by the capture policy. SQL diagnostics can include substituted query values. Treat stored captures as
-sensitive and review them before sharing.
+Request, identity, queue, and console command captures redact common sensitive fields, and so do Inertia captures
+registered with the capture-policy closure shown in the configuration reference. In Logs, the log message is not
+redacted; the PSR-3 context is redacted by the capture policy. SQL diagnostics can include substituted query values.
+Treat stored captures as sensitive and review them before sharing.
 
 In the Events panel, context capture and source traces are disabled by default. This does not disable source traces in
 Logs or Database.

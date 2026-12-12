@@ -16,7 +16,9 @@ use PHPForge\Debug\View\ViewMessage;
 use Throwable;
 use Yii;
 use yii\base\{Action, ActionEvent, Application, BootstrapInterface, Event, InvalidConfigException};
+use yii\console\Request as ConsoleRequest;
 use yii\debug\actions\IdentityAction;
+use yii\debug\collectors\DbCollector;
 use yii\debug\exception\Message;
 use yii\debug\service\{
     AccessGuard,
@@ -31,7 +33,7 @@ use yii\debug\service\{
     ToolbarPresenter,
     YiiLogo,
 };
-use yii\helpers\Url;
+use yii\helpers\{StringHelper, Url};
 use yii\log\{Dispatcher, Target};
 use yii\rbac\BaseManager;
 use yii\web\{ErrorHandler, ErrorHandlerRenderEvent, ForbiddenHttpException, Response, View};
@@ -69,6 +71,12 @@ class Module extends \yii\base\Module implements BootstrapInterface
      */
     public const string DEFAULT_IDE_TRACELINE = Trace::DEFAULT_TEMPLATE;
     /**
+     * Default {@see $skipCommands}: the help and built-in Web server commands and the queue workers.
+     *
+     * @var list<string>
+     */
+    public const array DEFAULT_SKIP_COMMANDS = ['help', 'help/*', 'serve', 'serve/*', 'queue/listen', 'queue/run'];
+    /**
      * Default source path for the framework-neutral Debug Core assets. The framework adapter may override this to
      * provide a different path.
      */
@@ -88,7 +96,10 @@ class Module extends \yii\base\Module implements BootstrapInterface
      *
      * @var list<string>
      */
-    public array $allowedIPs = ['127.0.0.1', '::1'];
+    public array $allowedIPs = [
+        '127.0.0.1',
+        '::1',
+    ];
     /**
      * RBAC access checker component id or fully configured manager.
      *
@@ -207,6 +218,17 @@ class Module extends \yii\base\Module implements BootstrapInterface
      */
     public array $skipAjaxRequestUrl = [];
     /**
+     * Console routes whose runs are not captured, matched with `*` wildcards against the requested route without its
+     * surrounding slashes, as the application dispatches it.
+     *
+     * A run without a route matches as the application default route. Routes of this module are never captured,
+     * whatever the list holds. A skipped command starts no collector, records no database row counts and writes no
+     * capture. A configured list replaces {@see DEFAULT_SKIP_COMMANDS}; spread the constant to extend it.
+     *
+     * @var list<string>
+     */
+    public array $skipCommands = self::DEFAULT_SKIP_COMMANDS;
+    /**
      * Toolbar position on the page (`'bottom'` or `'upper'`).
      */
     public string $toolbarPosition = 'bottom';
@@ -284,8 +306,12 @@ class Module extends \yii\base\Module implements BootstrapInterface
             return false;
         }
 
-        Yii::$app->getView()->off(View::EVENT_END_BODY, [$this, 'renderToolbar']);
-        Yii::$app->getResponse()->off(Response::EVENT_AFTER_PREPARE, [$this, 'setDebugHeaders']);
+        Yii::$app
+            ->getView()
+            ->off(View::EVENT_END_BODY, [$this, 'renderToolbar']);
+        Yii::$app
+            ->getResponse()
+            ->off(Response::EVENT_AFTER_PREPARE, [$this, 'setDebugHeaders']);
 
         $this->setDebuggerResponseHeaders(Yii::$app->getResponse());
 
@@ -309,7 +335,11 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * Wires the debug log target, the toolbar/header listeners, the error-page injection hook, and the debugger URL
      * rules onto the application.
      *
-     * Called by Yii during the application bootstrap phase (when this module is listed in `bootstrap`).
+     * Called by Yii during the application bootstrap phase (when this module is listed in `bootstrap`). A console
+     * application gets only the log target and the command capture: unless {@see $skipCommands} matches the requested
+     * route, the collectors start before the command runs and the capture is written when the logger flushes. A
+     * skipped command disables the log target and the database instrumentation instead, so it starts no collector,
+     * keeps no data and writes no capture.
      *
      * @param Application $app Application being bootstrapped.
      *
@@ -322,6 +352,40 @@ class Module extends \yii\base\Module implements BootstrapInterface
             ->create();
 
         $app->getLog()->targets['debug'] = $this->logTarget;
+
+        $request = $app->getRequest();
+
+        if ($request instanceof ConsoleRequest) {
+            $app->on(
+                Application::EVENT_BEFORE_REQUEST,
+                function () use ($app, $request): void {
+                    $logTarget = $this->getLogTarget();
+
+                    if ($this->isCommandSkipped($request)) {
+                        $logTarget->enabled = false;
+
+                        $dbCollector = $this->getCollectorCoordinator()->collector('db');
+
+                        if ($dbCollector instanceof DbCollector) {
+                            $dbCollector->uninstrument();
+                        }
+
+                        return;
+                    }
+
+                    $logTarget->beginRequest();
+
+                    $this
+                        ->getCollectorCoordinator()
+                        ->startup();
+                    $this
+                        ->service(DispatcherAttacher::class, fn(): DispatcherAttacher => new DispatcherAttacher($this))
+                        ->attach($app);
+                },
+            );
+
+            return;
+        }
 
         $app->on(
             Application::EVENT_BEFORE_REQUEST,
@@ -342,7 +406,9 @@ class Module extends \yii\base\Module implements BootstrapInterface
         $app->on(
             Application::EVENT_BEFORE_REQUEST,
             function () use ($app): void {
-                $app->getResponse()->on(Response::EVENT_AFTER_PREPARE, [$this, 'setDebugHeaders']);
+                $app
+                    ->getResponse()
+                    ->on(Response::EVENT_AFTER_PREPARE, [$this, 'setDebugHeaders']);
             },
         );
         $app->on(
@@ -355,7 +421,9 @@ class Module extends \yii\base\Module implements BootstrapInterface
                     return;
                 }
 
-                $app->getView()->on(View::EVENT_END_BODY, [$this, 'renderToolbar']);
+                $app
+                    ->getView()
+                    ->on(View::EVENT_END_BODY, [$this, 'renderToolbar']);
             },
         );
 
@@ -363,30 +431,35 @@ class Module extends \yii\base\Module implements BootstrapInterface
 
         $errorHandler->on(
             ErrorHandler::EVENT_AFTER_RENDER,
-            [$this, 'injectToolbarOnErrorPage'],
+            [
+                $this,
+                'injectToolbarOnErrorPage',
+            ],
         );
 
         $id = $this->getUniqueId();
 
-        $app->getUrlManager()->addRules(
-            [
+        $app
+            ->getUrlManager()
+            ->addRules(
                 [
-                    'class' => $this->urlRuleClass,
-                    'route' => $id,
-                    'pattern' => $id,
-                    'normalizer' => false,
-                    'suffix' => false,
+                    [
+                        'class' => $this->urlRuleClass,
+                        'route' => $id,
+                        'pattern' => $id,
+                        'normalizer' => false,
+                        'suffix' => false,
+                    ],
+                    [
+                        'class' => $this->urlRuleClass,
+                        'route' => "{$id}/<action>",
+                        'pattern' => "{$id}/<action:[\w\-]+>",
+                        'normalizer' => false,
+                        'suffix' => false,
+                    ],
                 ],
-                [
-                    'class' => $this->urlRuleClass,
-                    'route' => "{$id}/<action>",
-                    'pattern' => "{$id}/<action:[\w\-]+>",
-                    'normalizer' => false,
-                    'suffix' => false,
-                ],
-            ],
-            false,
-        );
+                false,
+            );
     }
 
     /**
@@ -477,7 +550,9 @@ class Module extends \yii\base\Module implements BootstrapInterface
      */
     public function getToolbarHtml(): string
     {
-        return $this->toolbarPresenter()->html();
+        return $this
+            ->toolbarPresenter()
+            ->html();
     }
 
     /**
@@ -561,7 +636,9 @@ class Module extends \yii\base\Module implements BootstrapInterface
             return;
         }
 
-        $this->toolbarPresenter()->injectIntoErrorPage($event);
+        $this
+            ->toolbarPresenter()
+            ->injectIntoErrorPage($event);
     }
 
     /**
@@ -591,7 +668,9 @@ class Module extends \yii\base\Module implements BootstrapInterface
             return;
         }
 
-        $this->toolbarPresenter()->render($view);
+        $this
+            ->toolbarPresenter()
+            ->render($view);
     }
 
     /**
@@ -639,7 +718,9 @@ class Module extends \yii\base\Module implements BootstrapInterface
             return;
         }
 
-        $this->toolbarPresenter()->writeDebugHeaders($sender);
+        $this
+            ->toolbarPresenter()
+            ->writeDebugHeaders($sender);
     }
 
     /**
@@ -704,6 +785,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
             'asset' => \yii\debug\collectors\AssetCollector::class,
             'config' => \yii\debug\collectors\ConfigCollector::class,
             'db' => \yii\debug\collectors\DbCollector::class,
+            'console' => \yii\debug\collectors\ConsoleCollector::class,
             'dump' => \yii\debug\collectors\DumpCollector::class,
             'event' => \yii\debug\collectors\EventCollector::class,
             'log' => \yii\debug\collectors\LogCollector::class,
@@ -719,9 +801,10 @@ class Module extends \yii\base\Module implements BootstrapInterface
     /**
      * Returns the built-in panel configurations, ordered as the request itself unfolds.
      *
-     * The primary navigation lists Request, Logs, Events, Profiling, Database, Mail, Queue, User, Dump, and Asset
-     * Bundles. `config` opens the list but is surfaced through the brand bar rather than the panel nav; `router` only
-     * feeds Request.
+     * The primary navigation lists Request, Logs, Events, Profiling, Database, Console, Mail, Queue, User, Dump, and
+     * Asset Bundles; a capture lists only the panels it holds data for, so Console appears for console commands
+     * instead of Request. `config` opens the list but is surfaced through the brand bar rather than the panel nav;
+     * `router` only feeds Request.
      *
      * {@see CoreDefinitions::merge()} drops a built-in whose optional package is not installed (`queue` without
      * `yii\queue\Queue`).
@@ -738,6 +821,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
             'event' => \yii\debug\panels\EventPanel::class,
             'profiling' => \yii\debug\panels\ProfilingPanel::class,
             'db' => \yii\debug\panels\DbPanel::class,
+            'console' => \yii\debug\panels\ConsolePanel::class,
             'mail' => \yii\debug\panels\MailPanel::class,
             'queue' => \yii\debug\panels\QueuePanel::class,
             'router' => ['class' => \yii\debug\panels\RouterPanel::class, 'standalone' => false],
@@ -791,16 +875,20 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * Hands the built-in, panel-declared, and configured standalone actions to {@see StandaloneActionResolver} and
      * stores the merged map on {@see \yii\base\Module::$actionMap}.
      *
+     * In a console application the map stays empty, so no debugger action is routable from the command line.
+     *
      * @throws InvalidConfigException when the registered resolver definition is invalid.
      */
     protected function initActionMap(): void
     {
-        $this->actionMap = $this
-            ->service(
-                StandaloneActionResolver::class,
-                fn(): StandaloneActionResolver => new StandaloneActionResolver($this),
-            )
-            ->map($this->coreActionMap(), $this->panels, $this->actionMap);
+        $resolver = $this->service(
+            StandaloneActionResolver::class,
+            fn(): StandaloneActionResolver => new StandaloneActionResolver($this),
+        );
+
+        $this->actionMap = Yii::$app->get('request') instanceof ConsoleRequest
+            ? []
+            : $resolver->map($this->coreActionMap(), $this->panels, $this->actionMap);
     }
 
     /**
@@ -883,6 +971,35 @@ class Module extends \yii\base\Module implements BootstrapInterface
     protected function setDebuggerResponseHeaders(Response $response): void
     {
         DebugResponseHeaders::apply($response);
+    }
+
+    /**
+     * Returns whether the console route the application dispatches matches {@see $skipCommands} or belongs to this
+     * module.
+     *
+     * A command line the request cannot parse is captured, so its failure stays visible.
+     *
+     * @param ConsoleRequest $request Console request of the running application.
+     *
+     * @return bool `true` when the command must not be captured; `false` otherwise.
+     */
+    private function isCommandSkipped(ConsoleRequest $request): bool
+    {
+        $route = ConsoleCommand::route($request);
+
+        if ($route === null) {
+            return false;
+        }
+
+        $id = $this->getUniqueId();
+
+        foreach ([...$this->skipCommands, $id, "{$id}/*"] as $pattern) {
+            if (StringHelper::matchWildcard($pattern, $route)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

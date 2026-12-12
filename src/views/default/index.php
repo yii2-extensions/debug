@@ -7,6 +7,7 @@ use yii\data\ArrayDataProvider;
 use yii\debug\GridViewConfig;
 use yii\debug\models\search\DebugSearch;
 use yii\debug\Panel;
+use yii\debug\panels\console\{ConsoleColumn, ConsoleMessage};
 use yii\debug\panels\DbPanel;
 use PHPForge\Debug\Storage\RequestSummary;
 use yii\debug\widgets\FilterBanner;
@@ -139,27 +140,47 @@ $comparisonBaseline = $comparisonTags[1] ?? null;
                         'attribute' => 'method',
                         'value' => static fn(HistoryRow $data): string => HistoryRowRenderer::renderMethodCell($data),
                         'format' => 'raw',
+                        'headerOptions' => ['style' => ConsoleColumn::METHOD_HEADER_STYLE],
+                        'contentOptions' => ['class' => ConsoleColumn::CELL_CLASS],
+                        'filterOptions' => ['class' => ConsoleColumn::CELL_CLASS, 'style' => ConsoleColumn::FILTER_STYLE],
                         'filter' => [
                             'get' => 'GET',
                             'post' => 'POST',
                             'delete' => 'DELETE',
                             'put' => 'PUT',
                             'head' => 'HEAD',
-                            'command' => ViewMessage::COMMAND->value,
                         ],
                     ],
                     [
                         'attribute' => 'statusCode',
                         'value' => static fn(HistoryRow $data): string => HistoryRowRenderer::renderStatusCell($data),
                         'format' => 'raw',
-                        'headerOptions' => ['class' => 'yii-debug-col-status'],
-                        'contentOptions' => ['class' => 'yii-debug-col-status'],
-                        'filterOptions' => ['class' => 'yii-debug-col-status'],
+                        'headerOptions' => [
+                            'class' => 'yii-debug-col-status',
+                            'style' => ConsoleColumn::STATUS_HEADER_STYLE,
+                        ],
+                        'contentOptions' => ['class' => 'yii-debug-col-status ' . ConsoleColumn::CELL_CLASS],
+                        'filterOptions' => ['class' => 'yii-debug-col-status ' . ConsoleColumn::CELL_CLASS],
                     ],
                     [
                         'attribute' => 'ajax',
                         'value' => static fn(HistoryRow $data): string => HistoryRowRenderer::renderAjaxCell($data),
+                        'headerOptions' => ['style' => ConsoleColumn::AJAX_HEADER_STYLE],
+                        'contentOptions' => ['class' => ConsoleColumn::CELL_CLASS],
+                        'filterOptions' => ['class' => ConsoleColumn::CELL_CLASS, 'style' => ConsoleColumn::FILTER_STYLE],
                         'filter' => ['No', 'Yes'],
+                    ],
+                    [
+                        'attribute' => 'console',
+                        'value' => static fn(HistoryRow $data): string => HistoryRowRenderer::renderConsoleCell($data),
+                        'format' => 'raw',
+                        'headerOptions' => ['style' => ConsoleColumn::HEADER_STYLE],
+                        'contentOptions' => ['class' => ConsoleColumn::CELL_CLASS],
+                        'filterOptions' => ['class' => ConsoleColumn::CELL_CLASS, 'style' => ConsoleColumn::FILTER_STYLE],
+                        'filter' => [
+                            ConsoleColumn::FILTER_NO => ConsoleMessage::NO->value,
+                            ConsoleColumn::FILTER_YES => ConsoleMessage::YES->value,
+                        ],
                     ],
                     [
                         'attribute' => 'url',

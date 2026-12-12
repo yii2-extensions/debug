@@ -188,7 +188,7 @@ class MailPanel extends Panel
             $summary ??= $entry;
         }
 
-        if ($summary === null || $previousTag === null) {
+        if ($summary === null) {
             return null;
         }
 
