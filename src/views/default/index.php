@@ -7,7 +7,7 @@ use yii\data\ArrayDataProvider;
 use yii\debug\GridViewConfig;
 use yii\debug\models\search\DebugSearch;
 use yii\debug\Panel;
-use yii\debug\panels\console\{ConsoleColumn, ConsoleMessage};
+use PHPForge\Debug\Panel\Console\{ConsoleColumn, ConsoleMessage};
 use yii\debug\panels\DbPanel;
 use PHPForge\Debug\Storage\RequestSummary;
 use yii\debug\widgets\FilterBanner;

@@ -5,12 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.2.5 Under development
+## 0.3.0 Under development
 
 - feat: capture console commands in the built-in panel; update `debug-core` and `ui-awesome` for PHP `8.6`.
 - fix: redact URL copies, CSRF and auth keys, logged exceptions and queue errors; isolate mail per store; harden History filters and debugger actions.
 - fix: show HTTP status badges for web requests using the `CONSOLE` method in History.
 - fix: isolate worker requests by clearing buffered messages and stopping collectors even when the capture summary fails.
+- refactor!: use the Console panel, Timeline unavailable card and string-key helper from `php-forge/debug-core`; share user component resolution.
 
 ## 0.2.4 December 09, 2026
 

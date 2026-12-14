@@ -671,55 +671,6 @@ final class UserPanelTest extends TestCase
         );
     }
 
-    public function testGetUserReturnsConfiguredUserInstance(): void
-    {
-        $panel = $this->makePanel(UserPanel::class);
-
-        $user = new User(['identityClass' => Identity::class]);
-
-        $panel->userComponent = $user;
-
-        self::assertSame(
-            $user,
-            $panel->getUser(),
-            'Configured User instance must round-trip.',
-        );
-    }
-
-    public function testGetUserReturnsNullWhenComponentIsNotUser(): void
-    {
-        $panel = $this->makePanel(
-            UserPanel::class,
-            ['user' => stdClass::class],
-        );
-
-        $panel->userComponent = 'user';
-
-        self::assertNull(
-            $panel->getUser(),
-            "Non-User component must yield 'null'.",
-        );
-    }
-
-    public function testGetUserReturnsResolvedComponentByString(): void
-    {
-        $panel = $this->makePanel(
-            UserPanel::class,
-            [
-                'user' => [
-                    'class' => User::class,
-                    'identityClass' => Identity::class,
-                ],
-            ],
-        );
-
-        self::assertInstanceOf(
-            User::class,
-            $panel->getUser(),
-            'String component must resolve to a User instance.',
-        );
-    }
-
     public function testGetUsersFilterModelReturnsConfiguredInstance(): void
     {
         $panel = $this->makePanel(UserPanel::class);

@@ -6,14 +6,13 @@ namespace yii\debug;
 
 use Override;
 use PHPForge\Debug\Collector\CollectorCoordinator;
-use PHPForge\Debug\Helper\Coerce;
+use PHPForge\Debug\Helper\{Coerce, Vocabulary};
 use PHPForge\Debug\Storage\{DebugSnapshot, PanelFailure, RequestSummary};
 use Throwable;
 use Yii;
 use yii\base\Exception;
 use yii\console\Request as ConsoleRequest;
 use yii\debug\collectors\{DbCollector, MailCollector};
-use yii\debug\panels\console\ConsoleMessage;
 use yii\debug\panels\JsonPanel;
 use yii\debug\service\CoreDefinitions;
 use yii\debug\storage\SnapshotStore;
@@ -219,7 +218,7 @@ class LogTarget extends Target
             $command = ConsoleCommand::read($requestComponent, $this->module->createCapturePolicy());
 
             $summary = RequestSummary::create($this->tag)
-                ->withRequest($command->commandLine, ConsoleMessage::METHOD->value, self::processOwner(), $time)
+                ->withRequest($command->commandLine, Vocabulary::CONSOLE_METHOD, self::processOwner(), $time)
                 ->withResponse($command->exitCode);
         } else {
             $request = Yii::$app->getRequest();

@@ -11,7 +11,7 @@ use PHPForge\Debug\View\History\HistoryRow;
 use PHPForge\Debug\View\ViewMessage;
 use yii\data\ArrayDataProvider;
 use yii\debug\GridViewConfig;
-use yii\debug\panels\console\{ConsoleColumn, ConsoleMessage};
+use PHPForge\Debug\Panel\Console\{ConsoleColumn, ConsoleMessage};
 
 use function array_filter;
 use function array_map;

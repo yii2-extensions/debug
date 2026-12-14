@@ -252,7 +252,7 @@ class ProfilingPanel extends Panel implements ProvidesMemorySamples, RequestSumm
             || $snapshot->time <= 0.0
             || $snapshot->memory <= 0
         ) {
-            return $this->renderTimelineUnavailable();
+            return TimelineRenderer::renderUnavailable();
         }
 
         $start = $summary->time * 1000;
@@ -280,20 +280,6 @@ class ProfilingPanel extends Panel implements ProvidesMemorySamples, RequestSumm
             TimelineGeometry::rulers($duration, 4),
             $memorySvg,
             $snapshot->memory,
-        );
-    }
-
-    /**
-     * Renders the card shown when the capture carries no usable Timeline geometry.
-     *
-     * @return string Empty-state card shown when the capture carries no usable Timeline geometry.
-     */
-    private function renderTimelineUnavailable(): string
-    {
-        return EmptyState::card(
-            ProfileMessage::TIMELINE_UNAVAILABLE_HEADLINE->value,
-            P::tag()->content(ProfileMessage::TIMELINE_UNAVAILABLE_EXPLANATION),
-            P::tag()->content(ProfileMessage::TIMELINE_UNAVAILABLE_DETAILS),
         );
     }
 

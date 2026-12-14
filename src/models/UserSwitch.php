@@ -150,6 +150,26 @@ class UserSwitch extends Model
     }
 
     /**
+     * Resolves a user component given as an instance or as the ID of an application component.
+     *
+     * @param string|User $userComponent {@see User} instance, returned as is, or application component ID.
+     *
+     * @throws InvalidConfigException when the application cannot build the named component.
+     *
+     * @return User|null The given instance or the named component; `null` when the ID names no {@see User} component.
+     */
+    public static function resolveUser(string|User $userComponent): User|null
+    {
+        if ($userComponent instanceof User) {
+            return $userComponent;
+        }
+
+        $user = Yii::$app->get($userComponent, false);
+
+        return $user instanceof User ? $user : null;
+    }
+
+    /**
      * Declares the validation rules applied to the switch form.
      *
      * @return array<int, array<int|string, mixed>> Validation rules consumed by {@see Model::validate()}.

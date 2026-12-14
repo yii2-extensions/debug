@@ -197,13 +197,7 @@ class UserPanel extends Panel
      */
     public function getUser(): User|null
     {
-        if ($this->userComponent instanceof User) {
-            return $this->userComponent;
-        }
-
-        $user = Yii::$app->get($this->userComponent, false);
-
-        return $user instanceof User ? $user : null;
+        return UserSwitch::resolveUser($this->userComponent);
     }
 
     /**

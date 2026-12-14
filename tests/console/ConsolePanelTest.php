@@ -8,7 +8,7 @@ use PHPForge\Debug\Capture\CapturePolicy;
 use PHPForge\Debug\Storage\{HydrationException, RequestSummary};
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
-use yii\debug\panels\console\{ConsoleRenderer, ConsoleSnapshot};
+use PHPForge\Debug\Panel\Console\{ConsoleRenderer, ConsoleSnapshot};
 use yii\debug\panels\ConsolePanel;
 use yii\debug\tests\support\TestCase;
 

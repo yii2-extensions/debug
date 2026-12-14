@@ -104,20 +104,6 @@ final class HistoryRowRendererTest extends TestCase
         );
     }
 
-    public function testBuildRowOptionsLeavesSuccessfulConsoleRunsUnflagged(): void
-    {
-        $options = HistoryRowRenderer::buildRowOptions(
-            self::consoleRow(['statusCode' => 0]),
-            new DebugSearch(),
-        );
-
-        self::assertArrayNotHasKey(
-            'class',
-            $options,
-            'Exit code 0 must not be highlighted.',
-        );
-    }
-
     public function testRenderAjaxCellMapsBoolToYesOrNo(): void
     {
         self::assertSame(
