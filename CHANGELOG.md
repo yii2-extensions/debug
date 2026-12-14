@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - feat: capture console commands in the built-in panel; update `debug-core` and `ui-awesome` for PHP `8.6`.
 - fix: redact URL copies, CSRF and auth keys, logged exceptions and queue errors; isolate mail per store; harden History filters and debugger actions.
+- fix: show HTTP status badges for web requests using the `CONSOLE` method in History.
 
 ## 0.2.4 December 09, 2026
 

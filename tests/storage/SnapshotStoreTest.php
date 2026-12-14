@@ -88,7 +88,14 @@ final class SnapshotStoreTest extends TestCase
             2,
         );
 
-        file_put_contents("{$this->path}/orphan.json", '{}');
+        file_put_contents(
+            "{$this->path}/orphan.json",
+            json_encode(new DebugSnapshot($this->summary('orphan', 1.0), [], []), JSON_THROW_ON_ERROR),
+        );
+        file_put_contents(
+            "{$this->path}/unrelated.json",
+            '{}',
+        );
 
         for ($index = 0; $index < 13; $index++) {
             $summary = $this->summary("tag-{$index}", 1_700_000_000.0 + $index);
@@ -102,6 +109,10 @@ final class SnapshotStoreTest extends TestCase
         self::assertFileDoesNotExist(
             "{$this->path}/orphan.json",
             'A snapshot with no manifest entry must be swept.',
+        );
+        self::assertFileExists(
+            "{$this->path}/unrelated.json",
+            'Cleanup must preserve unrelated JSON files.',
         );
     }
 
