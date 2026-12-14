@@ -9,12 +9,12 @@ the stability of every package just to install the debugger.
 If the Yii 22 mailer is not already a root requirement, add both packages with a scoped development flag for the mailer:
 
 ```bash
-composer require yii2-extensions/debug:^0.2 yiisoft/yii2-symfonymailer:^22.0@dev --dev
+composer require yii2-extensions/debug:^0.3 yiisoft/yii2-symfonymailer:^22.0@dev --dev
 composer audit
 ```
 
 If the application already requires `yiisoft/yii2-symfonymailer`, keep it in its existing dependency section and ensure
-its constraint allows `^22.0@dev`; require only `yii2-extensions/debug:^0.2` with `--dev`. The stability flags must be
+its constraint allows `^22.0@dev`; require only `yii2-extensions/debug:^0.3` with `--dev`. The stability flags must be
 declared in the application's root requirements; keep the global minimum stability unchanged. Use the version that
 matches the application's framework and review [migration](migration.md) when moving from 0.1. Update the debugger and
 its `php-forge/debug` and `php-forge/debug-core` dependencies together in the application's lockfile.

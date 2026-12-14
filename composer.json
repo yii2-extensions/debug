@@ -38,7 +38,7 @@
         "ext-pdo": "*",
         "composer-runtime-api": "^2.0",
         "php-forge/debug": "^0.4.1",
-        "php-forge/debug-core": "^0.2@dev",
+        "php-forge/debug-core": "^0.2",
         "psr/event-dispatcher": "^1.0",
         "symfony/mime": "^7.4 || ^8.1",
         "ui-awesome/html": "^0.7.2",
@@ -90,7 +90,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "0.3.x-dev"
+            "dev-main": "0.4.x-dev"
         },
         "skills": {
             "source": "skills"

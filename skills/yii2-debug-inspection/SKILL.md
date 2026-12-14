@@ -8,9 +8,9 @@ metadata:
 
 # Inspect a Yii 22 application with Debug
 
-Match the application's installed `yii2-extensions/debug` revision. The 0.2 line needs PHP 8.3 and Yii 22; do not add
-Yii 2.0 compatibility by changing its Composer constraint. Installing this skill does not install PHP dependencies or
-enable the module.
+Match the application's installed `yii2-extensions/debug` revision. Versions 0.2 and later need PHP 8.3 and Yii 22; do
+not add Yii 2.0 compatibility by changing its Composer constraint. Installing this skill does not install PHP
+dependencies or enable the module.
 
 ## Consult the relevant source
 

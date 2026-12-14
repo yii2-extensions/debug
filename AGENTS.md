@@ -1,7 +1,7 @@
 # Debug repository guide
 
 This is the Yii 22 adapter `yii2-extensions/debug`. Read `composer.json`, the current Git diff, and the relevant `docs/`
-page before changing it. Version 0.2 requires PHP 8.3 or later and Yii 22; do not widen its Yii constraint without
+page before changing it. Version 0.3 requires PHP 8.3 or later and Yii 22; do not widen its Yii constraint without
 implementing and verifying compatibility.
 
 Application integration guidance lives in `skills/yii2-debug-inspection/SKILL.md`. Keep that the canonical skill; client

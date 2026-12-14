@@ -1,6 +1,6 @@
 # Upgrade Guide
 
-## 0.2.5
+## 0.3.0
 
 - With a custom `dataPath` and the default `mailPath`, captured mail is stored in the `mail` directory of `dataPath`
   instead of `@runtime/debug/mail`. Mail captured earlier by such a configuration stays in the old directory, where it
