@@ -42,18 +42,22 @@ final class LogCollectorTest extends TestCase
         );
 
         $ignoreArgs = ini_get('zend.exception_ignore_args');
+        $paramLength = ini_get('zend.exception_string_param_max_len');
 
         ini_set('zend.exception_ignore_args', '0');
+        ini_set('zend.exception_string_param_max_len', '64');
 
         try {
             $exception = self::failWith('arg-secret');
+            $trace = (string) $exception;
         } finally {
             ini_set('zend.exception_ignore_args', (string) $ignoreArgs);
+            ini_set('zend.exception_string_param_max_len', (string) $paramLength);
         }
 
         self::assertStringContainsString(
             'arg-secret',
-            (string) $exception,
+            $trace,
             'The fixture must reproduce the argument text PHP renders in the trace.',
         );
 
