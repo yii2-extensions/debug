@@ -19,6 +19,7 @@ use yii\debug\tests\support\stub\Identity;
 use yii\log\Logger;
 use yii\symfonymailer\Mailer;
 use yii\web\{Application as Web, AssetBundle, Response, View};
+
 use function count;
 use function in_array;
 use function is_array;
@@ -175,7 +176,7 @@ final class Corpus
             'yii\web\UrlRule::parseRequest',
             4.0,
             [],
-            100
+            100,
         ];
 
         $cli = preg_match('/^(cli|worker|skip|console|pdoSkip)/', $case) === 1;

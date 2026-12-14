@@ -187,7 +187,6 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
         return $this->options->values();
     }
 
-
     /**
      * Serializes an exception snapshot, redacting the message of every exception in the chain and replacing its text
      * by its class and that message.
