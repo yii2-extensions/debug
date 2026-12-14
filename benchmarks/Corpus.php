@@ -171,7 +171,6 @@ final class Corpus
         ];
         $this->messages[] = [
             'route',
-            'route',
             Logger::LEVEL_TRACE,
             'yii\web\UrlRule::parseRequest',
             4.0,
