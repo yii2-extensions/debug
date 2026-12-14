@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\widgets\history;
 
+use PHPForge\Debug\Helper\Vocabulary;
 use PHPForge\Debug\Theme\Css;
 use PHPForge\Debug\View\History\{HistoryCellRenderer, HistoryRow, HistoryScale, HistorySummary};
 use UIAwesome\Html\Palpable\A;
@@ -141,13 +142,12 @@ final class HistoryRowRenderer
      */
     public static function renderStatusCell(HistoryRow $row): string
     {
-        if (!ConsoleColumn::matches($row)) {
-            return HistoryCellRenderer::renderStatusCell($row);
-        }
+        // A web request can use the CONSOLE verb without carrying an exit code.
+        $outcomeMethod = ConsoleColumn::matches($row) ? Vocabulary::CONSOLE_METHOD : '';
 
         return Span::tag()
-            ->class(Css::BADGE . ' ' . Css::status($row->statusCode === 0 ? '2xx' : '5xx'))
-            ->content("{$row->statusCode}")
+            ->class(Css::BADGE . ' ' . Css::status(Vocabulary::outcomeClass($outcomeMethod, $row->statusCode)))
+            ->content(Vocabulary::outcomeLabel($outcomeMethod, $row->statusCode))
             ->render();
     }
 

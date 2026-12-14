@@ -38,7 +38,7 @@
         "ext-pdo": "*",
         "composer-runtime-api": "^2.0",
         "php-forge/debug": "^0.4.1",
-        "php-forge/debug-core": "^0.1.4",
+        "php-forge/debug-core": "^0.2@dev",
         "psr/event-dispatcher": "^1.0",
         "symfony/mime": "^7.4 || ^8.1",
         "ui-awesome/html": "^0.7.2",
