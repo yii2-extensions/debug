@@ -950,6 +950,52 @@ final class SidebarDataNormalizerTest extends TestCase
         }
     }
 
+    public function testSnapshotNavigationPrefersTheActivePanelThenRequestThenTheFirstPanel(): void
+    {
+        $this->mockWebApplication();
+
+        $module = $this->debugModule();
+
+        $log = $module->panels['log'] ?? self::fail(
+            'The Logs panel must be registered.',
+        );
+        $request = $module->panels['request'] ?? self::fail(
+            'The Request panel must be registered.',
+        );
+
+        $panels = [
+            'log' => $log,
+            'request' => $request,
+        ];
+
+        $newest = $this->requestSummary('tag-newest');
+
+        $manifest = [
+            'tag-newest' => $newest,
+            'tag-older' => $this->requestSummary('tag-older'),
+        ];
+
+        $index = SidebarDataNormalizer::fromIndex($panels, $manifest);
+        $view = SidebarDataNormalizer::fromView($panels, $manifest, $log, 'tag-newest', $newest);
+        $fallback = SidebarDataNormalizer::fromIndex(['log' => $log], $manifest);
+
+        self::assertSame(
+            '/index.php?r=debug%2Fview&tag=tag-older&panel=request',
+            $index->snapshot?->navigation->olderUrl,
+            'History must open Request even when Logs is registered first.',
+        );
+        self::assertSame(
+            '/index.php?r=debug%2Fview&tag=tag-older&panel=log',
+            $view->snapshot?->navigation->olderUrl,
+            'Navigating from Logs must keep the active panel open.',
+        );
+        self::assertSame(
+            '/index.php?r=debug%2Fview&tag=tag-older&panel=log',
+            $fallback->snapshot?->navigation->olderUrl,
+            'History must use the first panel when Request is absent.',
+        );
+    }
+
     public function testStatusVariantMappingForKnownBuckets(): void
     {
         $this->mockWebApplication();
