@@ -1751,28 +1751,6 @@ final class RequestCollectorTest extends TestCase
         );
     }
 
-    public function testNormalizeTopLevelDataDropsIntKeyedEntries(): void
-    {
-        self::assertSame(
-            [
-                'route' => 'site/index',
-                'statusCode' => 200,
-            ],
-            $this->invokeStatic(
-                RequestCollector::class,
-                'normalizeTopLevelData',
-                [
-                    [
-                        'route' => 'site/index',
-                        0 => 'drop-me',
-                        'statusCode' => 200,
-                    ],
-                ],
-            ),
-            'Int-keyed entries must be dropped.',
-        );
-    }
-
     public function testPsr7VariableReadsCookieParamsFromBoundRequest(): void
     {
         $GLOBALS['_COOKIE'] = ['stale' => 'cookie'];

@@ -17,7 +17,7 @@ use yii\base\{Application, Exception, InvalidConfigException};
 use yii\debug\collectors\MailCollector;
 use yii\debug\{LogTarget, Module, Panel};
 use yii\debug\panels\{ConfigPanel, JsonPanel, LogPanel};
-use yii\debug\panels\console\ConsoleColumn;
+use PHPForge\Debug\Panel\Console\ConsoleColumn;
 use yii\debug\storage\SnapshotStore;
 use yii\debug\tests\support\stub\cache\CacheCollector;
 use yii\debug\tests\support\stub\CustomCollector;

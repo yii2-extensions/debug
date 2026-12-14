@@ -9,7 +9,7 @@ use PHPForge\Debug\Storage\{HydrationException, RequestSummary};
 use PHPForge\Debug\Theme\Css;
 use UIAwesome\Html\Heading\H1;
 use yii\debug\Panel;
-use yii\debug\panels\console\{ConsoleMessage, ConsoleRenderer, ConsoleSnapshot};
+use PHPForge\Debug\Panel\Console\{ConsoleMessage, ConsoleRenderer, ConsoleSnapshot};
 
 /**
  * Renders the console run captured by {@see \yii\debug\collectors\ConsoleCollector} in the layout of the Request

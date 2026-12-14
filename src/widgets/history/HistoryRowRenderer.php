@@ -4,17 +4,15 @@ declare(strict_types=1);
 
 namespace yii\debug\widgets\history;
 
-use PHPForge\Debug\Helper\Vocabulary;
-use PHPForge\Debug\Theme\Css;
 use PHPForge\Debug\View\History\{HistoryCellRenderer, HistoryRow, HistoryScale, HistorySummary};
 use UIAwesome\Html\Palpable\A;
 use UIAwesome\Html\Phrasing\{Span, Strong};
+use PHPForge\Debug\Panel\Console\ConsoleColumn;
 use UIAwesome\Html\Root\Header;
 use Yii;
 use yii\debug\GridViewConfig;
 use yii\debug\models\search\DebugSearch;
 use yii\debug\Module;
-use yii\debug\panels\console\ConsoleColumn;
 use yii\debug\panels\DbPanel;
 use yii\helpers\Url;
 
@@ -42,7 +40,7 @@ final class HistoryRowRenderer
     {
         return HistoryCellRenderer::buildRowAttributes(
             $row,
-            ConsoleColumn::matches($row) ? $row->statusCode !== 0 : $searchModel->isCodeCritical($row->statusCode),
+            HistoryCellRenderer::isCritical($row, $searchModel->isCodeCritical($row->statusCode)),
         );
     }
 
@@ -109,7 +107,7 @@ final class HistoryRowRenderer
      */
     public static function renderMethodCell(HistoryRow $row): string
     {
-        return ConsoleColumn::matches($row) ? '' : HistoryCellRenderer::renderMethodCell($row);
+        return HistoryCellRenderer::renderMethodCell($row);
     }
 
     /**
@@ -142,13 +140,7 @@ final class HistoryRowRenderer
      */
     public static function renderStatusCell(HistoryRow $row): string
     {
-        // A web request can use the CONSOLE verb without carrying an exit code.
-        $outcomeMethod = ConsoleColumn::matches($row) ? Vocabulary::CONSOLE_METHOD : '';
-
-        return Span::tag()
-            ->class(Css::BADGE . ' ' . Css::status(Vocabulary::outcomeClass($outcomeMethod, $row->statusCode)))
-            ->content(Vocabulary::outcomeLabel($outcomeMethod, $row->statusCode))
-            ->render();
+        return HistoryCellRenderer::renderStatusCell($row);
     }
 
     /**

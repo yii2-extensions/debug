@@ -9,7 +9,7 @@ use PHPForge\Debug\Helper\Coerce;
 use Yii;
 use yii\console\Request;
 use yii\debug\ConsoleCommand;
-use yii\debug\panels\console\{ConsoleMessage, ConsoleSnapshot};
+use PHPForge\Debug\Panel\Console\{ConsoleMessage, ConsoleSnapshot};
 
 use function getcwd;
 

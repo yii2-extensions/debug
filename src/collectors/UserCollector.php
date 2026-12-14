@@ -12,6 +12,7 @@ use PHPForge\Debug\Panel\User\UserSnapshot;
 use Throwable;
 use Yii;
 use yii\base\Model;
+use yii\debug\models\UserSwitch;
 use yii\di\Instance;
 use yii\helpers\VarDumper;
 use yii\rbac\{BaseManager, Item};
@@ -83,13 +84,7 @@ class UserCollector extends Collector
      */
     protected function getUser(): User|null
     {
-        if ($this->userComponent instanceof User) {
-            return $this->userComponent;
-        }
-
-        $user = Yii::$app->get($this->userComponent, false);
-
-        return $user instanceof User ? $user : null;
+        return UserSwitch::resolveUser($this->userComponent);
     }
 
     /**

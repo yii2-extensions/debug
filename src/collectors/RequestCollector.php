@@ -6,7 +6,7 @@ namespace yii\debug\collectors;
 
 use Closure;
 use PHPForge\Debug\Capture\CapturePolicy;
-use PHPForge\Debug\Helper\SensitiveDataRedactor;
+use PHPForge\Debug\Helper\{Coerce, SensitiveDataRedactor};
 use PHPForge\Debug\Panel\Request\{RequestMessage, RequestSnapshot};
 use Yii;
 use yii\base\{InlineAction, InvalidConfigException};
@@ -150,7 +150,7 @@ class RequestCollector extends Collector
             }
         }
 
-        return self::normalizeTopLevelData($data);
+        return Coerce::stringKeyedArray($data);
     }
 
     /**
@@ -410,27 +410,6 @@ class RequestCollector extends Collector
         }
 
         return $value;
-    }
-
-    /**
-     * Narrows the captured payload to string-keyed entries only, dropping any int-keyed leftovers introduced by
-     * {@see ArrayHelper::setValue()} edge cases.
-     *
-     * @param array<int|string, mixed> $data Captured payload.
-     *
-     * @return array<string, mixed> Payload restricted to string keys.
-     */
-    private static function normalizeTopLevelData(array $data): array
-    {
-        $normalized = [];
-
-        foreach ($data as $key => $value) {
-            if (is_string($key)) {
-                $normalized[$key] = $value;
-            }
-        }
-
-        return $normalized;
     }
 
     /**

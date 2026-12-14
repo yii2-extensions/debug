@@ -216,6 +216,31 @@ final class UserSwitchTest extends TestCase
         );
     }
 
+    public function testResolveUserReadsAnInstanceOrAnApplicationComponent(): void
+    {
+        $this->bootApp();
+
+        Yii::$app->set('weirdcomponent', new stdClass());
+
+        $user = new User(['identityClass' => Identity::class]);
+
+        self::assertSame(
+            [
+                $user,
+                Yii::$app->user,
+                null,
+                null,
+            ],
+            [
+                UserSwitch::resolveUser($user),
+                UserSwitch::resolveUser('user'),
+                UserSwitch::resolveUser('weirdcomponent'),
+                UserSwitch::resolveUser('missing-user'),
+            ],
+            "Instance and 'User' component must resolve; any other ID must yield 'null'.",
+        );
+    }
+
     public function testRulesMarkBothAttributesSafe(): void
     {
         self::assertSame(

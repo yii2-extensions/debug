@@ -31,7 +31,7 @@ use yii\debug\collectors\{
     RouterCollector,
     UserCollector,
 };
-use yii\debug\panels\console\ConsoleSnapshot;
+use PHPForge\Debug\Panel\Console\ConsoleSnapshot;
 
 /**
  * Reads a collector's encoded capture back through the snapshot its panel hydrates from.
