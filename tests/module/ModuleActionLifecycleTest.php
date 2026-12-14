@@ -10,6 +10,8 @@ use yii\base\{Action, ActionEvent, Controller, Event};
 use yii\debug\actions\PhpInfoAction;
 use yii\debug\Module;
 use yii\debug\tests\support\ModuleTestCase;
+use yii\debug\tests\support\stub\dispatcher\DispatchingCollector;
+use yii\debug\tests\support\stub\inertia\CompatibleManager;
 use yii\log\{Dispatcher, Target as LogTargetBase};
 use yii\web\{ErrorHandlerRenderEvent, Response, View};
 
@@ -20,6 +22,36 @@ use yii\web\{ErrorHandlerRenderEvent, Response, View};
 #[Group('module')]
 final class ModuleActionLifecycleTest extends ModuleTestCase
 {
+    public function testBeforeActionDetachesTheCollectorsTheModuleAttached(): void
+    {
+        $component = new CompatibleManager();
+
+        Yii::$app->set('inertia', $component);
+
+        $module = new Module(
+            'debug',
+            null,
+            [
+                'allowedIPs' => ['*'],
+                'collectors' => ['app.example' => new DispatchingCollector()],
+                'dispatchers' => ['app.example' => 'inertia'],
+            ],
+        );
+
+        Yii::$app->setModule('debug', $module);
+
+        $module->getDispatcherAttacher()->attach(Yii::$app);
+
+        self::assertTrue(
+            $module->beforeAction(new Action('index', new Controller('default', $module))),
+            'Allowed access must continue action execution.',
+        );
+        self::assertNull(
+            $component->eventDispatcher,
+            'A debugger page must detach the collectors it stops.',
+        );
+    }
+
     public function testBeforeActionDisablesLogTargetsWhenEnableDebugLogsFalse(): void
     {
         $module = new Module('debug');

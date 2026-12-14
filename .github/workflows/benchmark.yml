@@ -1,0 +1,29 @@
+---
+on:
+  pull_request: &ignore-paths
+    paths-ignore:
+      - ".gitattributes"
+      - ".gitignore"
+      - "CHANGELOG.md"
+      - "docs/**"
+      - "README.md"
+
+  push: *ignore-paths
+
+name: benchmark
+
+permissions:
+  contents: read
+
+jobs:
+  phpbench:
+    uses: yii2-framework/actions/.github/workflows/phpbench.yml@4bd25373aa13fc03cc8407d4c2d6c125e51c5e37 # v2.0.10
+    with:
+      extensions: gd, intl, pdo, pdo_sqlite, sodium
+      ignore-platform-reqs-php-version: "[8.6]"
+
+  tally:
+    uses: yii2-framework/actions/.github/workflows/tally.yml@4bd25373aa13fc03cc8407d4c2d6c125e51c5e37 # v2.0.10
+    with:
+      extensions: gd, intl, pdo, pdo_sqlite, sodium, posix
+      ignore-platform-reqs-php-version: "[8.6]"

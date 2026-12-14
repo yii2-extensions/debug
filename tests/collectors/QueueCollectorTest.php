@@ -200,6 +200,30 @@ final class QueueCollectorTest extends TestCase
         Event::offAll();
     }
 
+    public function testCaptureRedactsSensitiveAssignmentsInTheErrorMessage(): void
+    {
+        $collector = $this->makeCollector();
+
+        Event::trigger(
+            'yii\\queue\\Queue',
+            'afterError',
+            $this->makeQueueEvent(
+                job: new stdClass(),
+                error: new RuntimeException('Delivery failed: token=queue-secret; retry=3'),
+            ),
+        );
+
+        $record = $this->captureEntries($collector)[0] ?? self::fail('Expected the error record.');
+
+        self::assertSame(
+            'Delivery failed: token=[redacted]; retry=3',
+            $record->error,
+            'Sensitive assignments must be redacted while the rest of the message stays readable.',
+        );
+
+        Event::offAll();
+    }
+
     public function testCaptureReturnsNullBeforeStartup(): void
     {
         $this->mockWebApplication();

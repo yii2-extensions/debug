@@ -41,6 +41,7 @@
 /.styleci.yml                   export-ignore
 /.vscode                        export-ignore
 /artifacts                      export-ignore
+/benchmarks                     export-ignore
 /code_coverage                  export-ignore
 /codeception.yml                export-ignore
 /composer-require-checker.json  export-ignore
@@ -49,6 +50,8 @@
 /ecs.php                        export-ignore
 /infection.json*                export-ignore
 /internal                       export-ignore
+/phpbench.json                  export-ignore
+/tally.php                      export-ignore
 /phpstan*.neon*                 export-ignore
 /phpunit.xml.dist               export-ignore
 /rector.php                     export-ignore

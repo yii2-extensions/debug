@@ -1,0 +1,15 @@
+{
+    "runner.bootstrap": "benchmarks/bootstrap.php",
+    "runner.path": "benchmarks/PhpBench",
+    "runner.php_config": {
+        "opcache.enable": "1",
+        "opcache.enable_cli": "1",
+        "opcache.jit": "off",
+        "opcache.file_cache": "",
+        "opcache.file_cache_only": "0",
+        "opcache.file_update_protection": "0",
+        "pcov.enabled": "0",
+        "xdebug.mode": "off"
+    },
+    "storage.xml_storage_path": "runtime/phpbench"
+}

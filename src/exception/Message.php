@@ -35,6 +35,20 @@ enum Message: string
     case ACTIVE_SESSION_REQUIRED = 'Need an active session';
 
     /**
+     * The captured mail directory cannot be listed for cleanup.
+     *
+     * Format: "Unable to list captured mail files in: %s"
+     */
+    case CAPTURED_MAIL_DIRECTORY_READ_FAILED = 'Unable to list captured mail files in: %s';
+
+    /**
+     * A captured mail file cannot be deleted.
+     *
+     * Format: "Unable to delete captured mail file: %s"
+     */
+    case CAPTURED_MAIL_FILE_DELETE_FAILED = 'Unable to delete captured mail file: %s';
+
+    /**
      * The mode cannot be applied to a captured mail file.
      *
      * Format: "Unable to apply mode to captured mail file: %s"
@@ -185,6 +199,20 @@ enum Message: string
     case DISPATCHER_TARGET_UNSUPPORTED
         = "Application component '%s' must be a class name or configuration array declaring an 'eventDispatcher' "
         . 'property or constructor parameter.';
+
+    /**
+     * A read-only debugger action receives a request method other than GET or HEAD.
+     *
+     * Format: "Only GET and HEAD requests are allowed."
+     */
+    case GET_OR_HEAD_ONLY = 'Only GET and HEAD requests are allowed.';
+
+    /**
+     * A History filter carries a value that is not a scalar.
+     *
+     * Format: "History filter '%s' must be a scalar value."
+     */
+    case HISTORY_FILTER_INVALID = "History filter '%s' must be a scalar value.";
 
     /**
      * The user component lacks an identity class.
@@ -342,6 +370,13 @@ enum Message: string
      * Format: "Queue job record not found."
      */
     case QUEUE_JOB_RECORD_NOT_FOUND = 'Queue job record not found.';
+
+    /**
+     * A queue job sequence is not a non-negative integer.
+     *
+     * Format: "Queue job sequence must be a non-negative integer."
+     */
+    case QUEUE_JOB_SEQUENCE_INVALID = 'Queue job sequence must be a non-negative integer.';
 
     /**
      * Yii cannot resolve a required action service.

@@ -23,16 +23,23 @@ use function is_array;
 use function is_file;
 use function is_string;
 use function str_contains;
-use function unlink;
 
 use const DIRECTORY_SEPARATOR;
 use const LOCK_EX;
 
 /**
  * Captures every mail message dispatched during the request for the Mail panel.
+ *
+ * Each message is persisted as a `.eml` file in {@see getMailPath()}. A file is deleted once no capture retained by
+ * the module store references it; a cleanup failure is written to the PHP error log, because cleanup runs while the
+ * logger writes the capture and the request must not fail.
  */
 class MailCollector extends Collector
 {
+    /**
+     * Default {@see $mailPath}; left at this value, the directory follows the data path of the owning module.
+     */
+    private const string DEFAULT_MAIL_PATH = '@runtime/debug/mail';
     /**
      * Age, in seconds, below which an unreferenced `.eml` file is kept, so a message persisted by a request
      * still in flight is not deleted.
@@ -40,9 +47,13 @@ class MailCollector extends Collector
     private const int ORPHAN_GRACE_PERIOD = 86_400;
 
     /**
-     * Filesystem path (Yii alias) where every captured message is persisted as a `.eml` file.
+     * Directory (path alias accepted) where every captured message is persisted as a `.eml` file.
+     *
+     * Left at its default, the collector of a module stores its mail in the `mail` directory of the module `dataPath`
+     * instead, so stores with different data paths never share, or delete, each other's mail; for the default
+     * `dataPath`, that is this same directory. Any other value is used as configured.
      */
-    public string $mailPath = '@runtime/debug/mail';
+    public string $mailPath = self::DEFAULT_MAIL_PATH;
 
     /**
      * @var (Closure(MailEvent): void)|null Active mailer listener, kept so {@see stop()} can detach it.
@@ -54,7 +65,22 @@ class MailCollector extends Collector
     private array $messages = [];
 
     /**
-     * Returns the file names of the captured `.eml` files persisted under {@see $mailPath}.
+     * Returns the directory holding the captured `.eml` files.
+     *
+     * @return string {@see $mailPath} with its alias resolved; the `mail` directory of the module `dataPath` when
+     * {@see $mailPath} keeps its default and the collector belongs to a module.
+     */
+    public function getMailPath(): string
+    {
+        if ($this->mailPath !== self::DEFAULT_MAIL_PATH || $this->module === null) {
+            return Yii::getAlias($this->mailPath);
+        }
+
+        return $this->module->dataPath . '/mail';
+    }
+
+    /**
+     * Returns the file names of the captured `.eml` files persisted under {@see getMailPath()}.
      *
      * @return array<int, string> File names in send order.
      */
@@ -84,7 +110,8 @@ class MailCollector extends Collector
     /**
      * Retries cleanup of aged `.eml` files no longer referenced by a retained snapshot.
      *
-     * The grace period prevents a concurrent request's new mail from being deleted before its snapshot commits.
+     * The grace period prevents a concurrent request's new mail from being deleted before its snapshot commits. A
+     * directory that cannot be listed, or a file that cannot be deleted, is reported to the PHP error log.
      *
      * @param iterable<string> $referencedFiles File names referenced by the current manifest.
      */
@@ -98,11 +125,13 @@ class MailCollector extends Collector
             }
         }
 
-        $mailPath = Yii::getAlias($this->mailPath);
+        $mailPath = $this->getMailPath();
 
         $files = glob($mailPath . DIRECTORY_SEPARATOR . '*.eml');
 
         if ($files === false) {
+            error_log(\yii\debug\exception\Message::CAPTURED_MAIL_DIRECTORY_READ_FAILED->getMessage($mailPath));
+
             return;
         }
 
@@ -113,7 +142,7 @@ class MailCollector extends Collector
             $modifiedAt = filemtime($path);
 
             if (!isset($referenced[$file]) && $modifiedAt !== false && $modifiedAt <= $cutoff) {
-                @unlink($path);
+                self::deleteFile($path);
             }
         }
     }
@@ -121,11 +150,13 @@ class MailCollector extends Collector
     /**
      * Removes safe captured files associated with snapshots that were not committed or have been evicted.
      *
+     * A file that cannot be deleted is reported to the PHP error log.
+     *
      * @param iterable<string> $files Captured file names.
      */
     public function removeFiles(iterable $files): void
     {
-        $mailPath = Yii::getAlias($this->mailPath);
+        $mailPath = $this->getMailPath();
 
         foreach ($files as $file) {
             if (!self::isSafeFile($file)) {
@@ -135,7 +166,7 @@ class MailCollector extends Collector
             $path = $mailPath . DIRECTORY_SEPARATOR . $file;
 
             if (is_file($path)) {
-                @unlink($path);
+                self::deleteFile($path);
             }
         }
     }
@@ -262,6 +293,19 @@ class MailCollector extends Collector
     }
 
     /**
+     * Deletes one captured file, reporting a failure to the PHP error log unless another process removed it first.
+     *
+     * @param string $path Path of the captured file.
+     */
+    private static function deleteFile(string $path): void
+    {
+        // `unlink` and `error_log` stay unimported so `MockerExtension` can swap them in tests.
+        if (!@unlink($path) && is_file($path)) {
+            error_log(\yii\debug\exception\Message::CAPTURED_MAIL_FILE_DELETE_FAILED->getMessage($path));
+        }
+    }
+
+    /**
      * Returns whether a mailer-supplied file name is a bare name with no path segment.
      *
      * @param string $file File name proposed by the mailer.
@@ -286,7 +330,7 @@ class MailCollector extends Collector
      */
     private function persistMessage(BaseMailer $mailer, MessageInterface $message): string
     {
-        $mailPath = Yii::getAlias($this->mailPath);
+        $mailPath = $this->getMailPath();
 
         $filePath = '';
 

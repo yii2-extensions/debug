@@ -9,6 +9,7 @@ use PHPForge\Vite\Configuration\DevelopmentConfiguration;
 use PHPUnit\Framework\Attributes\{Group, TestWith};
 use Psr\EventDispatcher\EventDispatcherInterface;
 use ReflectionClass;
+use WeakMap;
 use Yii;
 use yii\base\{Component, InvalidConfigException};
 use yii\debug\exception\Message;
@@ -354,6 +355,29 @@ final class DispatcherAttacherTest extends ModuleTestCase
         );
     }
 
+    public function testAttachReplacesTheCollectorADebuggerAttachedToASharedInstance(): void
+    {
+        $component = new CompatibleManager();
+
+        Yii::$app->set(self::COMPONENT, $component);
+
+        $this->attacher([$this->collector()])->attach(Yii::$app);
+
+        $this->mockWebApplication();
+
+        Yii::$app->set(self::COMPONENT, $component);
+
+        $current = $this->collector();
+
+        $this->attacher([$current])->attach(Yii::$app);
+
+        self::assertSame(
+            $current,
+            $component->eventDispatcher,
+            'A collector a debugger attached for an earlier application must give way to the current one.',
+        );
+    }
+
     public function testAttachSkipsACollectorDisabledByConfiguration(): void
     {
         Yii::$app->set(self::COMPONENT, CompatibleManager::class);
@@ -373,6 +397,121 @@ final class DispatcherAttacherTest extends ModuleTestCase
             CompatibleManager::class,
             $this->definition(),
             'Definition must stay untouched.',
+        );
+    }
+
+    public function testDetachForgetsADispatcherTheComponentTookSince(): void
+    {
+        $component = new CompatibleManager();
+
+        Yii::$app->set(self::COMPONENT, $component);
+
+        $attacher = $this->attacher([$this->collector()]);
+
+        $attacher->attach(Yii::$app);
+
+        $own = $this->dispatcher();
+
+        $component->eventDispatcher = $own;
+
+        $attacher->detach();
+
+        self::assertSame(
+            $own,
+            $component->eventDispatcher,
+            'A dispatcher the component took after the attachment must stay.',
+        );
+        self::assertFalse(
+            self::isAttached($component),
+            'The attachment must be forgotten once the debugger no longer owns the dispatcher.',
+        );
+    }
+
+    public function testDetachKeepsACollectorTheComponentCannotRelease(): void
+    {
+        $component = (new ReflectionClass(UninitializedDispatcherComponent::class))->newInstanceWithoutConstructor();
+        $releasable = new CompatibleManager();
+
+        Yii::$app->set(self::COMPONENT, $component);
+        Yii::$app->set('second', $releasable);
+
+        $first = $this->collector();
+
+        $attacher = $this->attacher(
+            [$first, $this->collector('app.second')],
+            [self::COLLECTOR_ID => self::COMPONENT, 'app.second' => 'second'],
+        );
+
+        $attacher->attach(Yii::$app);
+        $attacher->detach();
+
+        self::assertSame(
+            $first,
+            $component->eventDispatcher,
+            "A dispatcher type rejecting 'null' must keep the collector.",
+        );
+        self::assertNull(
+            $releasable->eventDispatcher,
+            'A component that cannot release its collector must not stop the others from being detached.',
+        );
+
+        $current = $this->collector();
+
+        $this->attacher([$current])->attach(Yii::$app);
+
+        self::assertSame(
+            $current,
+            $component->eventDispatcher,
+            'A kept collector must still give way to the next attachment.',
+        );
+    }
+
+    public function testDetachLeavesTheAttachmentsOfAnotherModule(): void
+    {
+        $first = new CompatibleManager();
+        $second = new CompatibleManager();
+
+        Yii::$app->set(self::COMPONENT, $first);
+        Yii::$app->set('second', $second);
+
+        $firstCollector = $this->collector();
+
+        $this->attacher([$firstCollector])->attach(Yii::$app);
+
+        $secondAttacher = $this->attacher([$this->collector()], [self::COLLECTOR_ID => 'second']);
+
+        $secondAttacher->attach(Yii::$app);
+        $secondAttacher->detach();
+
+        self::assertSame(
+            $firstCollector,
+            $first->eventDispatcher,
+            'Another module must not detach a collector it did not attach.',
+        );
+        self::assertNull(
+            $second->eventDispatcher,
+            'The module must detach its own collector.',
+        );
+    }
+
+    public function testDetachRemovesTheCollectorTheModuleAttached(): void
+    {
+        $component = new CompatibleManager();
+
+        Yii::$app->set(self::COMPONENT, $component);
+
+        $attacher = $this->attacher([$this->collector()]);
+
+        $attacher->attach(Yii::$app);
+        $attacher->detach();
+
+        self::assertNull(
+            $component->eventDispatcher,
+            'The collector must be detached while the component still holds it.',
+        );
+        self::assertFalse(
+            self::isAttached($component),
+            'A released attachment must be forgotten.',
         );
     }
 
@@ -562,6 +701,22 @@ final class DispatcherAttacherTest extends ModuleTestCase
                 return $event;
             }
         };
+    }
+
+    /**
+     * Returns whether the attacher records a debugger attachment for the component.
+     */
+    private static function isAttached(object $component): bool
+    {
+        $attachments = (new ReflectionClass(DispatcherAttacher::class))->getStaticPropertyValue('attachments');
+
+        self::assertInstanceOf(
+            WeakMap::class,
+            $attachments,
+            'Attachments must be tracked.',
+        );
+
+        return isset($attachments[$component]);
     }
 
     /**

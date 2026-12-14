@@ -17,7 +17,17 @@ use Throwable;
 use Yii;
 use yii\base\{Action, ActionEvent, Application, BootstrapInterface, Event, InvalidConfigException};
 use yii\console\Request as ConsoleRequest;
-use yii\debug\actions\IdentityAction;
+use yii\debug\actions\{
+    CompareAction,
+    DownloadMailAction,
+    IdentityAction,
+    IndexAction,
+    PhpInfoAction,
+    ToolbarDataAction,
+    ViewAction,
+};
+use yii\debug\actions\db\ExplainAction;
+use yii\debug\actions\queue\JobAction;
 use yii\debug\collectors\DbCollector;
 use yii\debug\exception\Message;
 use yii\debug\service\{
@@ -36,7 +46,14 @@ use yii\debug\service\{
 use yii\helpers\{StringHelper, Url};
 use yii\log\{Dispatcher, Target};
 use yii\rbac\BaseManager;
-use yii\web\{ErrorHandler, ErrorHandlerRenderEvent, ForbiddenHttpException, Response, View};
+use yii\web\{
+    ErrorHandler,
+    ErrorHandlerRenderEvent,
+    ForbiddenHttpException,
+    MethodNotAllowedHttpException,
+    Response,
+    View,
+};
 
 use function array_values;
 use function get_parent_class;
@@ -85,6 +102,21 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * Adapter-owned alias for the shared Debug Core templates.
      */
     public const string VIEW_PATH_ALIAS = '@yiiDebugViews';
+    /**
+     * Built-in debugger actions that only read captures and therefore answer `GET` and `HEAD` alone.
+     *
+     * @var list<class-string<Action>>
+     */
+    private const array READ_ONLY_ACTIONS = [
+        CompareAction::class,
+        DownloadMailAction::class,
+        ExplainAction::class,
+        IndexAction::class,
+        JobAction::class,
+        PhpInfoAction::class,
+        ToolbarDataAction::class,
+        ViewAction::class,
+    ];
     /**
      * Hosts allowed to access this module. Each entry is resolved to an IP at runtime; useful for dynamic DNS.
      *
@@ -264,16 +296,24 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * Effective panel catalog resolved from the provider defaults and the configured registration options.
      */
     private PanelRegistry|null $panelRegistry = null;
+    /**
+     * Whether a skipped console command disabled the log target, so the next captured command enables it again.
+     */
+    private bool $skipDisabledLogTarget = false;
 
     /**
      * Disables the application log targets when {@see $enableDebugLogs} is `false`, applies the access check, and
      * detaches the toolbar/header listeners so the debugger response is not polluted with self-debug data.
+     *
+     * Once access is granted, a built-in action that only reads captures accepts `GET` and `HEAD` alone; the identity
+     * actions keep their own `POST` check, and other actions their own rules.
      *
      * @param Action $action Action about to run.
      *
      * @throws InvalidConfigException when the log component cannot be resolved.
      * @throws ForbiddenHttpException when an identity action has no user-switch authorization behavior or the caller
      * fails the access check on a non-toolbar route.
+     * @throws MethodNotAllowedHttpException when a built-in read-only action receives another request method.
      * @throws Throwable when an active collector cannot shut down cleanly.
      *
      * @return bool `true` when the action may run; `false` to stop the dispatch.
@@ -294,6 +334,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
             }
 
             $this->getCollectorCoordinator()->shutdown();
+            $this->getDispatcherAttacher()->detach();
         }
 
         if ($action instanceof IdentityAction && $this->getBehavior('access_debug') === null) {
@@ -316,6 +357,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
         $this->setDebuggerResponseHeaders(Yii::$app->getResponse());
 
         if ($this->checkAccess($action)) {
+            $this->assertReadMethod($action);
             $this->resetGlobalSettings();
 
             return true;
@@ -341,6 +383,10 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * skipped command disables the log target and the database instrumentation instead, so it starts no collector,
      * keeps no data and writes no capture.
      *
+     * An application object may run several commands. Each command drops the messages the log target buffered for the
+     * previous one before the skip decision, and a captured command enables the log target again only when a skipped
+     * command disabled it, never when the application did; the database collector records again as it starts.
+     *
      * @param Application $app Application being bootstrapped.
      *
      * @throws InvalidConfigException when the log-target configuration does not resolve to a {@see LogTarget}.
@@ -361,8 +407,14 @@ class Module extends \yii\base\Module implements BootstrapInterface
                 function () use ($app, $request): void {
                     $logTarget = $this->getLogTarget();
 
+                    $logTarget->messages = [];
+
                     if ($this->isCommandSkipped($request)) {
-                        $logTarget->enabled = false;
+                        if ($logTarget->enabled) {
+                            $logTarget->enabled = false;
+
+                            $this->skipDisabledLogTarget = true;
+                        }
 
                         $dbCollector = $this->getCollectorCoordinator()->collector('db');
 
@@ -373,13 +425,19 @@ class Module extends \yii\base\Module implements BootstrapInterface
                         return;
                     }
 
+                    if ($this->skipDisabledLogTarget) {
+                        $logTarget->enabled = true;
+
+                        $this->skipDisabledLogTarget = false;
+                    }
+
                     $logTarget->beginRequest();
 
                     $this
                         ->getCollectorCoordinator()
                         ->startup();
                     $this
-                        ->service(DispatcherAttacher::class, fn(): DispatcherAttacher => new DispatcherAttacher($this))
+                        ->getDispatcherAttacher()
                         ->attach($app);
                 },
             );
@@ -399,7 +457,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
             Application::EVENT_BEFORE_REQUEST,
             function () use ($app): void {
                 $this
-                    ->service(DispatcherAttacher::class, fn(): DispatcherAttacher => new DispatcherAttacher($this))
+                    ->getDispatcherAttacher()
                     ->attach($app);
             },
         );
@@ -491,6 +549,20 @@ class Module extends \yii\base\Module implements BootstrapInterface
         return $this->collectorCoordinator ?? throw new InvalidConfigException(
             Message::COLLECTORS_NOT_INITIALIZED->getMessage(),
         );
+    }
+
+    /**
+     * Returns the service that hands the collectors named in {@see $dispatchers} to their application components.
+     *
+     * Registering {@see DispatcherAttacher} under `components` replaces it, like any other module service.
+     *
+     * @throws InvalidConfigException when the registered {@see DispatcherAttacher} definition is invalid.
+     *
+     * @return DispatcherAttacher Resolved dispatcher attacher.
+     */
+    public function getDispatcherAttacher(): DispatcherAttacher
+    {
+        return $this->service(DispatcherAttacher::class, fn(): DispatcherAttacher => new DispatcherAttacher($this));
     }
 
     /**
@@ -971,6 +1043,33 @@ class Module extends \yii\base\Module implements BootstrapInterface
     protected function setDebuggerResponseHeaders(Response $response): void
     {
         DebugResponseHeaders::apply($response);
+    }
+
+    /**
+     * Rejects a request method other than `GET` and `HEAD` for a built-in action that only reads captures.
+     *
+     * @param Action $action Action about to run.
+     *
+     * @throws MethodNotAllowedHttpException when a read-only action receives another request method; the response
+     * names the allowed methods in its `Allow` header.
+     */
+    private function assertReadMethod(Action $action): void
+    {
+        $method = Yii::$app->getRequest()->getMethod();
+
+        if ($method === 'GET' || $method === 'HEAD') {
+            return;
+        }
+
+        foreach (self::READ_ONLY_ACTIONS as $class) {
+            if ($action instanceof $class) {
+                Yii::$app->getResponse()->getHeaders()->set('Allow', 'GET, HEAD');
+
+                throw new MethodNotAllowedHttpException(
+                    Message::GET_OR_HEAD_ONLY->getMessage(),
+                );
+            }
+        }
     }
 
     /**

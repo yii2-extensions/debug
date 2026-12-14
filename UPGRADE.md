@@ -1,5 +1,13 @@
 # Upgrade Guide
 
+## 0.2.5
+
+- With a custom `dataPath` and the default `mailPath`, captured mail is stored in the `mail` directory of `dataPath`
+  instead of `@runtime/debug/mail`. Mail captured earlier by such a configuration stays in the old directory, where it
+  can no longer be downloaded; move the files its retained captures reference to the new directory, or let those
+  captures rotate out.
+- Requests to the built-in debugger pages that only read captures must use `GET` or `HEAD`; other methods answer `405`.
+
 ## 0.2.0
 
 - Upgrade PHP to 8.3 or later and migrate the application to Yii 22.0; Yii 2.0.x is not supported.

@@ -91,8 +91,30 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
             DebugArray::capture($arguments),
             DebugArray::capture($options),
             $exitCode,
-            $exception === null ? null : self::exception($exception, $policy),
+            $exception === null ? null : self::captureException($exception, $policy),
             Json::safeString($workingDirectory),
+        );
+    }
+
+    /**
+     * Captures an exception and its previous chain without the stack-trace text PHP renders.
+     *
+     * Each exception of the chain keeps its class, origin and stack frames without arguments; its message is redacted
+     * with `$policy`, and its text is its class and that message alone. The Logs panel formats a logged exception from
+     * the same representation.
+     *
+     * @param Throwable $exception Exception to capture.
+     * @param CapturePolicy $policy Policy redacting the sensitive assignments in the messages.
+     *
+     * @return ExceptionSnapshot Exception whose text is its class and redacted message alone.
+     */
+    public static function captureException(
+        #[SensitiveParameter]
+        Throwable $exception,
+        CapturePolicy $policy,
+    ): ExceptionSnapshot {
+        return ExceptionSnapshot::fromArray(
+            self::withoutTraceText(ExceptionSnapshot::fromThrowable($exception), $policy),
         );
     }
 
@@ -163,24 +185,6 @@ final readonly class ConsoleSnapshot implements PanelSnapshot
     public function options(): array
     {
         return $this->options->values();
-    }
-
-    /**
-     * Captures an exception and its previous chain without the stack-trace text.
-     *
-     * @param Throwable $exception Exception that ended the command.
-     * @param CapturePolicy $policy Policy redacting the sensitive assignments in the messages.
-     *
-     * @return ExceptionSnapshot Exception whose text is its class and redacted message alone.
-     */
-    private static function exception(
-        #[SensitiveParameter]
-        Throwable $exception,
-        CapturePolicy $policy,
-    ): ExceptionSnapshot {
-        return ExceptionSnapshot::fromArray(
-            self::withoutTraceText(ExceptionSnapshot::fromThrowable($exception), $policy),
-        );
     }
 
     /**

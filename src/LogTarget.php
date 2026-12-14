@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace yii\debug;
 
 use Override;
+use PHPForge\Debug\Collector\CollectorCoordinator;
 use PHPForge\Debug\Helper\Coerce;
 use PHPForge\Debug\Storage\{DebugSnapshot, PanelFailure, RequestSummary};
 use Throwable;
@@ -93,6 +94,8 @@ class LogTarget extends Target
      * Captures every panel into a typed DTO, writes one JSON snapshot, and updates the JSON manifest.
      *
      * A failing panel is isolated as a {@see PanelFailure}; root, encoding, and filesystem failures remain explicit.
+     * Once the collectors stop, the module's collectors are detached from the components they observed, also after a
+     * failed write.
      *
      * @throws Exception when the debug data directory cannot be created.
      */
@@ -102,61 +105,11 @@ class LogTarget extends Target
 
         $coordinator = $this->module->getCollectorCoordinator();
 
-        $coordinator->run(function () use ($coordinator, $summary): void {
-            $collectorSnapshot = $coordinator->capture($summary);
-
-            $panels = $collectorSnapshot->panels;
-            $failures = $collectorSnapshot->failures;
-
-            $profilingPayload = $panels['profiling'] ?? null;
-
-            if (is_array($profilingPayload)) {
-                $time = Coerce::floatOrNull($profilingPayload['time'] ?? null);
-                $memory = Coerce::intOrNull($profilingPayload['memory'] ?? null);
-
-                if ($time !== null && $memory !== null) {
-                    $summary = $summary->withProfiling($time, $memory);
-                }
-            }
-
-            foreach ($this->module->panels as $id => $panel) {
-                if ($coordinator->hasCollector($id)) {
-                    continue;
-                }
-
-                try {
-                    $panelSnapshot = $panel->capture();
-
-                    if ($panelSnapshot !== null) {
-                        $panels[$id] = \PHPForge\Debug\Storage\Json::payload($panelSnapshot->jsonSerialize());
-                    }
-                } catch (Throwable $throwable) {
-                    $failures[$id] = PanelFailure::fromThrowable(
-                        PanelFailure::CAPTURE,
-                        $throwable,
-                    );
-                }
-            }
-
-            $store = $this->store();
-
-            try {
-                $result = $store->writeSnapshotResult(
-                    new DebugSnapshot($summary, $panels, $failures),
-                    $this->module->historySize,
-                );
-            } catch (Throwable $failure) {
-                $this->removeMailFiles($summary);
-
-                throw $failure;
-            }
-
-            foreach ($result->removed as $removedSummary) {
-                $this->removeMailFiles($removedSummary);
-            }
-
-            $this->reconcileMailFiles($result->entries);
-        });
+        try {
+            $this->write($coordinator, $summary);
+        } finally {
+            $this->module->getDispatcherAttacher()->detach();
+        }
     }
 
     /**
@@ -417,5 +370,70 @@ class LogTarget extends Target
     private function store(): SnapshotStore
     {
         return $this->store ??= SnapshotStore::forModule($this->module);
+    }
+
+    /**
+     * Captures every panel inside a complete collector lifecycle and commits the snapshot with its mail cleanup.
+     *
+     * @param CollectorCoordinator $coordinator Coordinator driving the module collectors.
+     * @param RequestSummary $summary Manifest entry describing the current request.
+     */
+    private function write(CollectorCoordinator $coordinator, RequestSummary $summary): void
+    {
+        $coordinator->run(function () use ($coordinator, $summary): void {
+            $collectorSnapshot = $coordinator->capture($summary);
+
+            $panels = $collectorSnapshot->panels;
+            $failures = $collectorSnapshot->failures;
+
+            $profilingPayload = $panels['profiling'] ?? null;
+
+            if (is_array($profilingPayload)) {
+                $time = Coerce::floatOrNull($profilingPayload['time'] ?? null);
+                $memory = Coerce::intOrNull($profilingPayload['memory'] ?? null);
+
+                if ($time !== null && $memory !== null) {
+                    $summary = $summary->withProfiling($time, $memory);
+                }
+            }
+
+            foreach ($this->module->panels as $id => $panel) {
+                if ($coordinator->hasCollector($id)) {
+                    continue;
+                }
+
+                try {
+                    $panelSnapshot = $panel->capture();
+
+                    if ($panelSnapshot !== null) {
+                        $panels[$id] = \PHPForge\Debug\Storage\Json::payload($panelSnapshot->jsonSerialize());
+                    }
+                } catch (Throwable $throwable) {
+                    $failures[$id] = PanelFailure::fromThrowable(
+                        PanelFailure::CAPTURE,
+                        $throwable,
+                    );
+                }
+            }
+
+            $store = $this->store();
+
+            try {
+                $result = $store->writeSnapshotResult(
+                    new DebugSnapshot($summary, $panels, $failures),
+                    $this->module->historySize,
+                );
+            } catch (Throwable $failure) {
+                $this->removeMailFiles($summary);
+
+                throw $failure;
+            }
+
+            foreach ($result->removed as $removedSummary) {
+                $this->removeMailFiles($removedSummary);
+            }
+
+            $this->reconcileMailFiles($result->entries);
+        });
     }
 }

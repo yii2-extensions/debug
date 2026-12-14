@@ -11,18 +11,45 @@ $config['modules']['debug']['toolbarPosition'] = 'bottom';
 These are the defaults: up to 50 retained requests, captures stored under `@runtime/debug`, and a bottom toolbar. The
 storage path accepts a registered Yii alias.
 
+Captured mail is stored as `.eml` files in the `mail` directory of `dataPath`, so configurations with different data
+paths keep separate mail, and a file is deleted once no retained capture of its store references it. Mail downloads
+serve only those referenced files. To keep the mail elsewhere, configure the mail collector:
+
+```php
+$config['modules']['debug']['collectors']['mail'] = [
+    'class' => \yii\debug\collectors\MailCollector::class,
+    'mailPath' => '@runtime/debug-mail',
+];
+```
+
+Cleanup failures are written to the PHP error log, because they happen while the capture is written.
+
 ## Access and capture policy
 
 `allowedIPs` defaults to loopback and accepts exact IPs, wildcards and CIDR ranges. A wildcard compares only the text
 before its first `*`: `192.168.*.10` also allows `192.168.1.20`. Use exact addresses or CIDR ranges for narrow rules.
 `allowedHosts` resolves configured hosts to addresses. `checkAccessCallback` receives the current action or `null`; it
 runs only after the IP/host check allows access and must return `true`. Keep access limited to trusted development
-requests.
+requests. The built-in pages that only read captures answer `GET` and `HEAD`, and any other method with `405`; the user
+switch accepts only `POST` with a valid CSRF token.
 
 `sensitiveKeys`, `sensitiveKeyPrefixes` and `sensitiveKeyPatterns` control the capture policy. Extend the default exact
-keys rather than replacing them. `maxBodyBytes` bounds raw request/response body capture. These policies do not remove
-arbitrary secrets from log messages or SQL diagnostics. See the
+keys rather than replacing them. `maxBodyBytes` bounds raw request/response body capture. See the
 [redaction example](examples.md#inspect-an-application-event).
+
+- The Request panel also redacts the CSRF parameter and header of the request and the session key holding the identity
+  auth key (`__authKey` unless the user component names another), under the names the application configures.
+- Sensitive query values are redacted in every copy of the request URL the Request panel keeps: the History URL,
+  `REQUEST_URI`, `QUERY_STRING`, URL-valued headers such as `Referer` and `Location`, their `HTTP_*` server variables,
+  and the `argv` PHP fills from the query string. These copies show the query re-encoded.
+- Text log messages are stored as written; the policy does not redact them. The PSR-3 context of a `PsrMessage` is
+  redacted. An exception logged as an object, as the Yii error handler logs an uncaught one, is shown as the Console
+  panel stores it: the class, message and origin of each exception in its chain, with `key=value` fragments of the
+  messages redacted, followed by the source locations of its stack frames, without the call arguments PHP renders.
+- SQL diagnostics, mail content and attachments, dumps and profiling labels are stored as written. Keep secrets out of
+  these diagnostics, disable the collectors you do not need, and treat stored captures as sensitive.
+- Access rules decide who may read captures, not which requests are captured: a bootstrapped module captures requests
+  from addresses it denies. Keep the module out of production configurations and `dataPath` outside the document root.
 
 ## Worker runtimes
 
@@ -69,12 +96,16 @@ $config['modules']['debug']['skipCommands'] = [...\yii\debug\Module::DEFAULT_SKI
 - The process environment, `$_SERVER` and the command output are not captured. An uncaught exception is stored with its
   class, message, origin and stack frames, without the stack-trace text PHP renders, because that text repeats the
   arguments of every call. `key=value` fragments in the message of every exception in its chain are redacted with the
-  capture policy, including the configured `sensitiveKeys`.
+  capture policy, including the configured `sensitiveKeys`. Logs shows the exception the error handler logs in the same
+  form.
 - The exit code is the action's return value, or `1` when an uncaught exception ends the command. A command that stops
   the process itself, through `exit()` or `Yii::$app->end()`, is recorded with the status the response holds, which is
   `0` unless the command set it.
 - The IP column holds the operating-system user running the command; it stays empty without the `posix` extension.
 - A captured command keeps its log messages and collector data in memory until it exits. Skip long-running workers.
+- An application object that runs several commands drops the buffered messages of the previous command before each one.
+  A skipped command disables the debug log target and database recording for itself only: the next captured command
+  enables them again, unless the application disabled the log target itself.
 
 The console and Web processes share the capture directory. The default `dirMode` (`0700`) and `fileMode` (`0600`) leave
 the directory and its files to the user who creates them, so run commands as the Web server user, or make both users
@@ -156,6 +187,9 @@ $config['modules']['debug'] = [
   a component instantiated before the request only accepts the property form.
 - A dispatcher the component already configures is kept. If the application owns a real PSR-14 dispatcher, register the
   collector as a listener on it and leave the component out of `dispatchers`.
+- The collector set on an instantiated component is removed again once the capture is written, unless the component took
+  another dispatcher meanwhile. A component instance shared by several applications therefore follows the debugger of
+  the current one instead of keeping an earlier collector.
 - Use the component ID the application already has; the Vite component is often named after the entry point (for example
   `'vite' => 'inertiaVue'`).
 - A `dispatchers` key naming no configured collector, an unknown component, a component that takes no dispatcher, or a
