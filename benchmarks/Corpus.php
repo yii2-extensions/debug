@@ -215,6 +215,11 @@ final class Corpus
 
         $this->operation = $this->prepare($cli);
 
+        if ($case === 'export') {
+            // Verify a repeated export so a one-time setup cannot mask an empty buffer.
+            $this->run();
+        }
+
         $this->verify(($this->operation)());
     }
 
@@ -378,14 +383,17 @@ final class Corpus
             };
         }
 
-        $target->collect($this->messages, false);
-
         if ($case === 'export') {
             return function () use ($target, $module): void {
+                // Replace the batch rather than append to it on versions that retain messages after export.
+                $target->messages = $this->messages;
+
                 $module->getCollectorCoordinator()->startup();
                 $target->export();
             };
         }
+
+        $target->collect($this->messages, false);
 
         if ($case === 'events') {
             return static function () use ($app): void {
