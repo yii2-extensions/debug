@@ -6,7 +6,8 @@ namespace yii\debug\tests;
 
 use PHPForge\Debug\Data\FilterEngine;
 use PHPForge\Debug\Storage\RequestSummary;
-use PHPUnit\Framework\Attributes\Group;
+use PHPForge\Debug\View\History\HistoryRow;
+use PHPUnit\Framework\Attributes\{Group, TestWith};
 use yii\data\{Pagination, Sort};
 use yii\debug\models\search\DebugSearch;
 use yii\debug\tests\support\TestCase;
@@ -187,22 +188,6 @@ final class DebugSearchTest extends TestCase
             ],
             (new DebugSearch())->rules(),
             'Every history filter must remain safe for mass assignment.',
-        );
-    }
-
-    public function testSearchAppliesExactMatchOnAjaxFlag(): void
-    {
-        $this->mockWebApplication();
-
-        $records = [
-            self::summary(['ajax' => true]),
-            self::summary(['ajax' => false]),
-        ];
-
-        self::assertSame(
-            1,
-            (new DebugSearch())->search(['Debug' => ['ajax' => '1']], $records)->getTotalCount(),
-            "Exact match on '1' must surface only the 'true' entry.",
         );
     }
 
@@ -401,6 +386,48 @@ final class DebugSearchTest extends TestCase
             1,
             $provider->getTotalCount(),
             'Partial text fields must treat embedded operators as text.',
+        );
+    }
+
+    /**
+     * @param list<bool> $expected AJAX flags of the rows the filter keeps, in manifest order.
+     */
+    #[TestWith(['1', [true]])]
+    #[TestWith(['0', [false]])]
+    #[TestWith(['', [true, false]])]
+    #[TestWith(['false', [true, false]])]
+    public function testSearchFiltersTheAjaxFlagAsABoolean(string $value, array $expected): void
+    {
+        $this->mockWebApplication();
+
+        $records = [
+            self::summary(['ajax' => true]),
+            self::summary(['ajax' => false]),
+        ];
+
+        $rows = (new DebugSearch())->search(['Debug' => ['ajax' => $value]], $records)->allModels ?? [];
+
+        self::assertTrue(
+            array_is_list($rows),
+            'Filtered rows must stay a list.',
+        );
+
+        $flags = [];
+
+        foreach ($rows as $row) {
+            self::assertInstanceOf(
+                HistoryRow::class,
+                $row,
+                'Every filtered entry must be a History row.',
+            );
+
+            $flags[] = $row->ajax;
+        }
+
+        self::assertSame(
+            $expected,
+            $flags,
+            "'1' must keep AJAX rows, '0' the others, and any other value every row.",
         );
     }
 

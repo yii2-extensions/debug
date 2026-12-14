@@ -61,7 +61,7 @@ class DbCollector extends Collector
     /**
      * @var list<string> Paths whose backtrace frames are skipped when determining the "Caller".
      *
-     * Yii framework files are ignored by default. Path aliases are resolved through {@see Yii::getAlias()}.
+     * Empty by default, so every frame counts. Path aliases are resolved through {@see Yii::getAlias()}.
      */
     public array $ignoredPathsInBacktrace = [];
 
@@ -107,6 +107,9 @@ class DbCollector extends Collector
     /**
      * Calculates and caches the per-query timings for the request, dropping backtrace frames that match
      * {@see $ignoredPathsInBacktrace} and tagging each timing with a stable hash of its remaining trace.
+     *
+     * The first call reads the log messages buffered so far and keeps the result until the collector stops, so call
+     * it once the request's messages are complete, as the capture does when the logger writes it.
      *
      * @return array<int, array{
      *   info: string,
@@ -206,6 +209,9 @@ class DbCollector extends Collector
 
     /**
      * Returns the profile log entries scanned for query timings (categories listed in {@see $dbEventNames}).
+     *
+     * The first call reads the log messages buffered so far and keeps the result until the collector stops; read the
+     * entries once the request's messages are complete.
      *
      * @return list<LogTuple> Profile log entries in capture order.
      */

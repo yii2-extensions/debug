@@ -203,13 +203,16 @@ class QueueCollector extends Collector
     /**
      * Returns the exception message when `$error` is a {@see Throwable}, or `''` otherwise.
      *
+     * The message is diagnostic text, so its `key=value` and `key: value` fragments are redacted with the capture
+     * policy, as the redacted job properties are.
+     *
      * @param mixed $error Error carried by the event payload.
      *
-     * @return string Exception message, or `''` when the value is not a {@see Throwable}.
+     * @return string Redacted exception message, or `''` when the value is not a {@see Throwable}.
      */
     private function errorMessageOf(mixed $error): string
     {
-        return $error instanceof Throwable ? $error->getMessage() : '';
+        return $error instanceof Throwable ? $this->capturePolicy()->redactText($error->getMessage()) : '';
     }
 
     /**

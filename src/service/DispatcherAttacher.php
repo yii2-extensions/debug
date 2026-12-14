@@ -8,6 +8,8 @@ use Closure;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use ReflectionClass;
 use ReflectionProperty;
+use TypeError;
+use WeakMap;
 use Yii;
 use yii\base\{Application, BaseObject, InvalidConfigException};
 use yii\debug\{ComponentResolver, Module};
@@ -16,6 +18,7 @@ use yii\helpers\ArrayHelper;
 
 use function array_key_first;
 use function class_exists;
+use function in_array;
 use function is_array;
 use function is_int;
 use function is_object;
@@ -31,9 +34,18 @@ use function method_exists;
  * getter/setter pair) wins, then a constructor parameter named `eventDispatcher`. A definition is amended without
  * instantiating the component; an instantiated component only accepts the property form. A dispatcher the component
  * already configures is kept, so a populated application dispatcher is never replaced by the collector.
+ *
+ * The collectors set on instantiated components are tracked across applications, because a component instance may
+ * outlive the application that built it: a collector a debugger attached earlier is replaced by the current one, and
+ * {@see detach()} removes the module's collectors again while the component still holds them.
  */
 class DispatcherAttacher
 {
+    /**
+     * @var WeakMap<object, EventDispatcherInterface>|null Collector a debugger set on each instantiated component.
+     */
+    private static WeakMap|null $attachments = null;
+
     /**
      * Binds dispatcher attachment to the module's collectors and component map.
      *
@@ -96,6 +108,40 @@ class DispatcherAttacher
             }
 
             $this->attachToInstance($componentId, $definition, $collector);
+        }
+    }
+
+    /**
+     * Removes the collectors of this module from the instantiated components it attached them to.
+     *
+     * A component that took another dispatcher since keeps it. A component whose dispatcher type rejects `null` keeps
+     * the collector, which the next attachment of a debugger replaces.
+     */
+    public function detach(): void
+    {
+        $collectors = $this->module->getCollectorCoordinator()->collectors();
+        $attachments = self::attachments();
+
+        $released = [];
+
+        foreach ($attachments as $component => $collector) {
+            if (in_array($collector, $collectors, true) === false) {
+                continue;
+            }
+
+            if (self::currentDispatcher($component) === $collector) {
+                try {
+                    Yii::configure($component, ['eventDispatcher' => null]);
+                } catch (TypeError) {
+                    continue;
+                }
+            }
+
+            $released[] = $component;
+        }
+
+        foreach ($released as $component) {
+            unset($attachments[$component]);
         }
     }
 
@@ -205,7 +251,18 @@ class DispatcherAttacher
     }
 
     /**
-     * Sets the collector on an instantiated component whose `eventDispatcher` property is still `null`.
+     * Returns the collectors debuggers set on instantiated components, keyed by component.
+     *
+     * @return WeakMap<object, EventDispatcherInterface> Attachments that end with their component.
+     */
+    private static function attachments(): WeakMap
+    {
+        return self::$attachments ??= new WeakMap();
+    }
+
+    /**
+     * Sets the collector on an instantiated component whose `eventDispatcher` property is still `null` or holds the
+     * collector a debugger attached, and records the attachment.
      *
      * @param string $componentId Application component ID, named in a failure.
      * @param object $component Instantiated component.
@@ -221,8 +278,13 @@ class DispatcherAttacher
             );
         }
 
-        if (self::currentDispatcher($component) === null) {
+        $current = self::currentDispatcher($component);
+        $attachments = self::attachments();
+
+        if ($current === null || $current === ($attachments[$component] ?? null)) {
             Yii::configure($component, ['eventDispatcher' => $collector]);
+
+            $attachments[$component] = $collector;
         }
     }
 

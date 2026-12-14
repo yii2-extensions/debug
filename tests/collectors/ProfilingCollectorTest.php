@@ -10,6 +10,8 @@ use yii\debug\{LogTarget, Module};
 use yii\debug\tests\support\Captured;
 use yii\debug\tests\support\TestCase;
 
+use function microtime;
+
 /**
  * Unit tests for {@see ProfilingCollector} covering the profile capture totals and the startup/shutdown lifecycle.
  */
@@ -31,7 +33,25 @@ final class ProfilingCollectorTest extends TestCase
     {
         $collector = $this->makeCollector();
 
-        $snapshot = Captured::profiling($collector);
+        $requestStart = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
+
+        try {
+            $start = microtime(true) - 2.5;
+
+            $_SERVER['REQUEST_TIME_FLOAT'] = $start;
+
+            $before = microtime(true) - $start;
+
+            $snapshot = Captured::profiling($collector);
+
+            $after = microtime(true) - $start;
+        } finally {
+            if ($requestStart === null) {
+                unset($_SERVER['REQUEST_TIME_FLOAT']);
+            } else {
+                $_SERVER['REQUEST_TIME_FLOAT'] = $requestStart;
+            }
+        }
 
         self::assertNotNull(
             $snapshot,
@@ -43,14 +63,14 @@ final class ProfilingCollectorTest extends TestCase
             "'memory' must reflect a positive peak.",
         );
         self::assertGreaterThanOrEqual(
-            0.0,
+            $before - 0.001,
             $snapshot->time,
-            "'time' must be non-negative.",
+            "'time' must be measured from the request start.",
         );
-        self::assertLessThan(
-            10.0,
+        self::assertLessThanOrEqual(
+            $after + 0.001,
             $snapshot->time,
-            "'time' must subtract the request start timestamp.",
+            "'time' must not exceed the elapsed request time.",
         );
         self::assertSame(
             [],

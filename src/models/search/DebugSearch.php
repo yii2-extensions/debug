@@ -13,7 +13,9 @@ use yii\data\ArrayDataProvider;
 use yii\debug\GridViewConfig;
 use yii\debug\panels\console\{ConsoleColumn, ConsoleMessage};
 
+use function array_filter;
 use function array_map;
+use function array_values;
 
 /**
  * Backs the filter form on the debug index page that lists every captured request manifest entry.
@@ -21,7 +23,8 @@ use function array_map;
 class DebugSearch extends Base
 {
     /**
-     * Submitted value for the `ajax` filter (exact match).
+     * Submitted value for the `ajax` filter: `'1'` keeps the AJAX requests, `'0'` the other captures, and any other
+     * value keeps every row.
      */
     public string $ajax = '';
     /**
@@ -156,14 +159,35 @@ class DebugSearch extends Base
         $this->addCondition('tag', true);
         $this->addCondition('ip', true);
         $this->addCondition('method');
-        $this->addCondition('ajax');
         $this->addCondition('url', true);
         $this->addCondition('statusCode');
         $this->addCondition('sqlCount');
         $this->addCondition('mailCount');
 
-        $dataProvider->allModels = ConsoleColumn::filter($this->filter($rows), $this->console);
+        $rows = self::filterAjax($this->filter($rows), $this->ajax);
+
+        $dataProvider->allModels = ConsoleColumn::filter($rows, $this->console);
 
         return $dataProvider;
+    }
+
+    /**
+     * Narrows the rows to AJAX requests or to the other captures.
+     *
+     * The flag is compared as a boolean, so `'0'` keeps the rows whose `ajax` flag is `false`.
+     *
+     * @param list<HistoryRow> $rows Rows to filter.
+     * @param string $value Submitted filter value: `'1'` keeps the AJAX requests, `'0'` the other captures, and any
+     * other value keeps every row.
+     *
+     * @return list<HistoryRow> Rows matching the filter.
+     */
+    private static function filterAjax(array $rows, string $value): array
+    {
+        if ($value !== '1' && $value !== '0') {
+            return $rows;
+        }
+
+        return array_values(array_filter($rows, static fn(HistoryRow $row): bool => $row->ajax === ($value === '1')));
     }
 }

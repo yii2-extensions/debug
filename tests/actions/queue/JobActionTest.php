@@ -6,18 +6,19 @@ namespace yii\debug\tests\actions\queue;
 
 use PHPForge\Debug\Panel\Queue\QueueSnapshot;
 use PHPForge\Debug\Storage\PanelSnapshot;
-use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\{Group, TestWith};
 use Yii;
 use yii\debug\actions\queue\JobAction;
 use yii\debug\exception\Message;
 use yii\debug\Module;
 use yii\debug\panels\QueuePanel;
 use yii\debug\tests\support\TestCase;
-use yii\web\{AssetManager, HttpException, ServerErrorHttpException};
+use yii\web\{AssetManager, BadRequestHttpException, HttpException, ServerErrorHttpException};
 
 /**
- * Unit tests for {@see JobAction} covering the missing-panel-service and record-not-found error paths, and the happy
- * path that renders the queue-job detail view for a captured record (both regular and AJAX requests).
+ * Unit tests for {@see JobAction} covering the missing-panel-service, malformed-sequence and record-not-found error
+ * paths, and the happy path that renders the queue-job detail view for the requested record (both regular and AJAX
+ * requests).
  */
 #[Group('actions')]
 #[Group('queue')]
@@ -173,6 +174,106 @@ final class JobActionTest extends TestCase
             $html,
             'Regular rendering must include the debugger layout.',
         );
+    }
+
+    public function testRunRendersTheRecordTheSequenceSelects(): void
+    {
+        $module = $this->bootDebugModule();
+
+        $queuePanel = $module->panels['queue'] ?? null;
+
+        self::assertInstanceOf(
+            QueuePanel::class,
+            $queuePanel,
+            'Queue panel must be wired in the bootstrap.',
+        );
+
+        $records = [
+            [
+                'eventType' => 'push',
+                'componentId' => 'queue',
+                'driverName' => 'Sync',
+                'driverClass' => 'yii\\queue\\sync\\Queue',
+                'isAsync' => false,
+                'jobClass' => 'app\\jobs\\QueuedJob',
+                'jobId' => 'job-1',
+                'time' => 1_700_000_000.0,
+                'fields' => [],
+            ],
+            [
+                'eventType' => 'error',
+                'componentId' => 'queue',
+                'driverName' => 'Sync',
+                'driverClass' => 'yii\\queue\\sync\\Queue',
+                'isAsync' => false,
+                'jobClass' => 'app\\jobs\\FailedJob',
+                'jobId' => 'job-2',
+                'time' => 1_700_000_001.0,
+                'fields' => [],
+                'error' => 'Delivery failed: mailbox unavailable',
+            ],
+        ];
+
+        $this->writeSnapshot(
+            $module,
+            'tag-queue-pair',
+            ['queue' => QueueSnapshot::capture($records)],
+        );
+
+        $action = new JobAction('queue-job');
+
+        $action->setModule($module);
+
+        Yii::$app->getRequest()->setUrl('dummy');
+
+        $html = $action->run('1', 'tag-queue-pair', $queuePanel);
+
+        self::assertStringContainsString(
+            'FailedJob',
+            $html,
+            'The second record must be rendered.',
+        );
+        self::assertStringContainsString(
+            'Delivery failed: mailbox unavailable',
+            $html,
+            'The failure text of the second record must be rendered.',
+        );
+        self::assertStringNotContainsString(
+            'QueuedJob',
+            $html,
+            'The first record must not be rendered.',
+        );
+    }
+
+    #[TestWith(['xyz'])]
+    #[TestWith([''])]
+    #[TestWith(['-1'])]
+    #[TestWith(['01'])]
+    #[TestWith(['1.0'])]
+    #[TestWith([' 1'])]
+    #[TestWith(['99999999999999999999'])]
+    public function testThrowBadRequestHttpExceptionForAMalformedSequence(string $seq): void
+    {
+        $module = $this->bootDebugModule();
+
+        $queuePanel = $module->panels['queue'] ?? null;
+
+        self::assertInstanceOf(
+            QueuePanel::class,
+            $queuePanel,
+            'Queue panel must be wired in the bootstrap.',
+        );
+
+        $action = new JobAction('queue-job');
+
+        $action->setModule($module);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage(
+            Message::QUEUE_JOB_SEQUENCE_INVALID->getMessage(),
+        );
+
+        $action->run($seq, 'tag-not-captured', $queuePanel);
     }
 
     public function testThrowHttpExceptionForMissingRecordSeq(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace yii\debug\tests\collectors;
 
 use Exception;
+use PHPForge\Debug\Storage\{DebugArray, ExceptionSnapshot};
 use PHPUnit\Framework\Attributes\Group;
 use ReflectionMethod;
 use yii\base\InvalidConfigException;
@@ -17,11 +18,47 @@ use yii\log\Logger;
 
 /**
  * Unit tests for the {@see \yii\debug\collectors\Collector} base class covering the idempotent lifecycle, the
- * log-message stringification, and the missing-log-target contract.
+ * log-message stringification, the text description of a logged exception chain, and the missing-log-target contract.
  */
 #[Group('collector')]
 final class CollectorTest extends TestCase
 {
+    public function testFormatThrowableListsSourceFramesAfterTheChain(): void
+    {
+        $cause = new ExceptionSnapshot('LogicException', 'cause', 0, '/app/cause.php', 3, [], 'LogicException', null);
+
+        $exception = new ExceptionSnapshot(
+            'RuntimeException',
+            'outer',
+            0,
+            '/app/outer.php',
+            9,
+            [
+                self::frame('/app/no-line.php', null),
+                self::frame(null, 4),
+                self::frame('/app/caller.php', 7),
+            ],
+            'RuntimeException',
+            $cause,
+        );
+
+        self::assertSame(
+            <<<'TEXT'
+            RuntimeException: outer in /app/outer.php:9
+            Caused by: LogicException: cause in /app/cause.php:3
+            Stack trace:
+            #2 /app/caller.php:7
+            TEXT,
+            $this->invokeStatic(Collector::class, 'formatThrowable', [$exception]),
+            'Frames without a full source location must be left out, keeping the stack position of the others.',
+        );
+        self::assertSame(
+            'LogicException: cause in /app/cause.php:3',
+            $this->invokeStatic(Collector::class, 'formatThrowable', [$cause]),
+            'An exception without frames must not announce a stack trace.',
+        );
+    }
+
     public function testGetLogMessagesDefaultLevelIsZero(): void
     {
         $levels = (new ReflectionMethod(Collector::class, 'getLogMessages'))->getParameters()[0]
@@ -200,5 +237,33 @@ final class CollectorTest extends TestCase
         );
 
         $this->invoke($collector, 'getLogTarget');
+    }
+
+    /**
+     * Builds one captured stack frame.
+     *
+     * @return array{
+     *   namespace: string,
+     *   short_class: string,
+     *   class: string,
+     *   type: string,
+     *   function: string|null,
+     *   file: string|null,
+     *   line: int|null,
+     *   args: DebugArray,
+     * }
+     */
+    private static function frame(string|null $file, int|null $line): array
+    {
+        return [
+            'namespace' => '',
+            'short_class' => '',
+            'class' => '',
+            'type' => '',
+            'function' => 'run',
+            'file' => $file,
+            'line' => $line,
+            'args' => DebugArray::capture([]),
+        ];
     }
 }

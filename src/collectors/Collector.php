@@ -5,16 +5,22 @@ declare(strict_types=1);
 namespace yii\debug\collectors;
 
 use Closure;
+use PHPForge\Debug\Capture\CapturePolicy;
 use PHPForge\Debug\CollectorInterface;
 use PHPForge\Debug\Panel\Log\LogContext;
-use PHPForge\Debug\Storage\PanelSnapshot;
+use PHPForge\Debug\Storage\{ExceptionSnapshot, PanelSnapshot};
 use Stringable;
+use Throwable;
 use yii\base\InvalidConfigException;
 use yii\debug\exception\Message;
+use yii\debug\panels\console\ConsoleSnapshot;
 use yii\debug\{LogTarget, Module};
 use yii\helpers\VarDumper;
 use yii\log\PsrMessage;
 
+use function array_push;
+use function implode;
+use function is_int;
 use function is_string;
 
 /**
@@ -103,10 +109,15 @@ abstract class Collector implements CollectorInterface
      * row, as {@see \yii\log\PsrLogger} copies it there; any other `category` value stays in the context. Every other
      * payload yields `[]`.
      *
+     * The default formatter keeps a string payload as written. A {@see Throwable} payload, which the Yii error handler
+     * logs for an uncaught exception, is described as the Console panel stores an exception: the class and the message,
+     * redacted through the module capture policy, of every exception in the chain, each with its origin, and the stack
+     * frames as source locations, never the stack-trace text PHP renders with the call arguments.
+     *
      * @param int $levels Bitmask of `yii\log\Logger::LEVEL_*` values; `0` keeps every level.
      * @param list<string> $categories Category patterns to include; empty keeps every category.
      * @param list<string> $except Category patterns to exclude.
-     * @param Closure(mixed): string|null $formatter Custom payload formatter; defaults to a readable string export.
+     * @param Closure(mixed): string|null $formatter Custom payload formatter; defaults to the description above.
      *
      * @throws InvalidConfigException when the debug module log target is not initialized.
      *
@@ -124,9 +135,9 @@ abstract class Collector implements CollectorInterface
 
         $messages = [];
 
-        $formatter ??= self::formatLogMessage(...);
-
         $policy = $target->module->createCapturePolicy();
+
+        $formatter ??= static fn(mixed $payload): string => self::formatLogMessage($payload, $policy);
 
         foreach ($filteredMessages as $message) {
             $payload = $message[0];
@@ -198,18 +209,74 @@ abstract class Collector implements CollectorInterface
     protected function stop(): void {}
 
     /**
+     * Describes one exception of a chain by its class, its message and its origin.
+     *
+     * @param ExceptionSnapshot $exception Captured exception.
+     *
+     * @return string `Class: message in file:line`.
+     */
+    private static function describeThrowable(ExceptionSnapshot $exception): string
+    {
+        $origin = "{$exception->getFile()}:{$exception->getLine()}";
+
+        return "{$exception->getClass()}: {$exception->getMessage()} in {$origin}";
+    }
+
+    /**
      * Converts a Yii log payload to the string consumed by shared snapshots and HTML renderers.
      *
-     * @param mixed $message Raw log payload: a string, a {@see Stringable}, or any other value.
+     * @param mixed $message Raw log payload: a string, a {@see Throwable}, a {@see Stringable}, or any other value.
+     * @param CapturePolicy $policy Policy redacting the messages of a {@see Throwable} payload.
      *
      * @return string Message text, exported when the payload is not stringable.
      */
-    private static function formatLogMessage(mixed $message): string
+    private static function formatLogMessage(mixed $message, CapturePolicy $policy): string
     {
         if (is_string($message)) {
             return $message;
         }
 
+        if ($message instanceof Throwable) {
+            return self::formatThrowable(ConsoleSnapshot::captureException($message, $policy));
+        }
+
         return $message instanceof Stringable ? (string) $message : VarDumper::export($message);
+    }
+
+    /**
+     * Describes a captured exception chain as text: one line per exception, outermost first, then the source locations
+     * of the outermost exception's stack frames.
+     *
+     * Frames without a source location, such as calls made by PHP itself, are left out; the remaining frames keep their
+     * position in the stack.
+     *
+     * @param ExceptionSnapshot $exception Captured exception with redacted messages.
+     *
+     * @return string Exception description.
+     */
+    private static function formatThrowable(ExceptionSnapshot $exception): string
+    {
+        $lines = [self::describeThrowable($exception)];
+
+        for ($cause = $exception->getPrevious(); $cause !== null; $cause = $cause->getPrevious()) {
+            $lines[] = 'Caused by: ' . self::describeThrowable($cause);
+        }
+
+        $frames = [];
+
+        foreach ($exception->getTrace() as $index => $frame) {
+            $file = $frame['file'] ?? null;
+            $line = $frame['line'] ?? null;
+
+            if (is_string($file) && is_int($line)) {
+                $frames[] = "#{$index} {$file}:{$line}";
+            }
+        }
+
+        if ($frames !== []) {
+            array_push($lines, 'Stack trace:', ...$frames);
+        }
+
+        return implode("\n", $lines);
     }
 }

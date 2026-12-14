@@ -117,9 +117,11 @@ The toolbar and debugger routes allow `127.0.0.1` and `::1` by default. Add only
 `allowedIPs`; never expose the debugger publicly. A `checkAccessCallback` can further restrict allowed requests.
 
 Request, identity, queue, and console command captures redact common sensitive fields, and so do Inertia captures
-registered with the capture-policy closure shown in the configuration reference. In Logs, the log message is not
-redacted; the PSR-3 context is redacted by the capture policy. SQL diagnostics can include substituted query values.
-Treat stored captures as sensitive and review them before sharing.
+registered with the capture-policy closure shown in the configuration reference. In Logs, text messages are stored as
+written and are not redacted; the PSR-3 context is redacted by the capture policy, and an exception the error handler
+logs is shown with redacted messages and without the call arguments of its stack trace. SQL diagnostics can include
+substituted query values, and mail content, dumps and profiling labels are stored as written. Treat stored captures as
+sensitive and review them before sharing.
 
 In the Events panel, context capture and source traces are disabled by default. This does not disable source traces in
 Logs or Database.
@@ -189,6 +191,11 @@ the [changelog](CHANGELOG.md).
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/yii2-extensions/debug/badge?style=for-the-badge)](https://scorecard.dev/viewer/?uri=github.com/yii2-extensions/debug)
 [![Zizmor](https://img.shields.io/github/actions/workflow/status/yii2-extensions/debug/security.yml?style=for-the-badge&label=Zizmor&logo=github)](https://github.com/yii2-extensions/debug/actions/workflows/security.yml)
+
+## Benchmarks
+
+[![Tally](https://img.shields.io/github/actions/workflow/status/yii2-extensions/debug/benchmark.yml?style=for-the-badge&label=Tally&logo=github)](https://github.com/yii2-extensions/debug/actions/workflows/benchmark.yml)
+[![PHPBench](https://img.shields.io/github/actions/workflow/status/yii2-extensions/debug/benchmark.yml?style=for-the-badge&label=PHPBench&logo=github)](https://github.com/yii2-extensions/debug/actions/workflows/benchmark.yml)
 
 ## Built with AI
 

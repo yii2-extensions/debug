@@ -12,11 +12,17 @@ use Xepozz\InternalMocker\MockerState;
 use Yii;
 use yii\base\{Action, InlineAction};
 use yii\debug\collectors\RequestCollector;
+use yii\debug\Module;
 use yii\debug\tests\provider\RequestCollectorProvider;
 use yii\debug\tests\support\{Captured, TestCase};
+use yii\debug\tests\support\stub\Identity;
 use yii\debug\tests\support\stub\request\{BridgeRequest, ServerRequest, UploadedFile};
+use yii\helpers\Json;
 use yii\web\{Controller, Session};
 
+use function session_status;
+
+use const PHP_SESSION_ACTIVE;
 use const UPLOAD_ERR_NO_FILE;
 use const UPLOAD_ERR_OK;
 
@@ -97,6 +103,31 @@ final class RequestCollectorTest extends TestCase
             '****',
             $responseHeaders['X-Secret'] ?? null,
             'Censored response header must be masked.',
+        );
+    }
+
+    public function testCaptureAppliesTheModuleCapturePolicy(): void
+    {
+        $collector = $this->makeCollector();
+
+        $module = new Module('debug');
+
+        $module->sensitiveKeys = [...SensitiveDataRedactor::DEFAULT_KEYS, 'tenant_code'];
+
+        $collector->module = $module;
+
+        $GLOBALS['_GET'] = [
+            'page' => '2',
+            'tenant_code' => 'tenant-secret',
+        ];
+
+        self::assertSame(
+            [
+                'page' => '2',
+                'tenant_code' => SensitiveDataRedactor::PLACEHOLDER,
+            ],
+            $this->captureData($collector)['GET'] ?? null,
+            'Keys the module adds to its policy must be redacted.',
         );
     }
 
@@ -275,6 +306,34 @@ final class RequestCollectorTest extends TestCase
             ],
             $this->captureData($collector)['FILES'] ?? null,
             "Every attribute a leaf does not provide must be 'null'.",
+        );
+    }
+
+    public function testCaptureKeepsArgvThatDoesNotRepeatTheQueryString(): void
+    {
+        $collector = $this->makeCollector();
+
+        $GLOBALS['_SERVER'] = [
+            'QUERY_STRING' => 'token=query-secret',
+            'argc' => 2,
+            'argv' => ['vendor/bin/worker', '--token=worker-option'],
+        ];
+
+        $server = $this->captureData($collector)['SERVER'] ?? null;
+
+        self::assertIsArray(
+            $server,
+            'Server variables must remain an array.',
+        );
+        self::assertSame(
+            ['vendor/bin/worker', '--token=worker-option'],
+            $server['argv'] ?? null,
+            'An argv list of the process must stay as PHP passed it.',
+        );
+        self::assertSame(
+            2,
+            $server['argc'] ?? null,
+            'The argument count of the process must stay unchanged.',
         );
     }
 
@@ -597,6 +656,175 @@ final class RequestCollectorTest extends TestCase
         );
     }
 
+    public function testCaptureRebuildsArgvFromTheRedactedQueryString(): void
+    {
+        $collector = $this->makeCollector();
+
+        $GLOBALS['_SERVER'] = [
+            'QUERY_STRING' => 'token=query+secret&page=1',
+            'argc' => 2,
+            'argv' => ['token=query', 'secret&page=1'],
+        ];
+
+        $server = $this->captureData($collector)['SERVER'] ?? null;
+
+        self::assertIsArray(
+            $server,
+            'Server variables must remain an array.',
+        );
+        self::assertSame(
+            ['token=%5Bredacted%5D&page=1'],
+            $server['argv'] ?? null,
+            'The argv split of the query string must be rebuilt from its redacted form.',
+        );
+        self::assertSame(
+            1,
+            $server['argc'] ?? null,
+            'The argument count must follow the rebuilt list.',
+        );
+    }
+
+    public function testCaptureRedactsConfiguredCsrfAndAuthKeyNamesWithoutLoadingTheUserComponent(): void
+    {
+        $collector = $this->makeCollector(
+            [
+                'request' => [
+                    'csrfHeader' => 'X-Form-Guard',
+                    'csrfParam' => '_guard',
+                ],
+                'user' => [
+                    'authKeyParam' => '__guardKey',
+                    'identityClass' => Identity::class,
+                ],
+            ],
+        );
+
+        $request = Yii::$app->getRequest();
+
+        $request
+            ->getHeaders()
+            ->set('X-Form-Guard', 'header-secret');
+        $request->setRawBody('_guard=form-secret&title=visible');
+        $request->setBodyParams(
+            [
+                '_guard' => 'form-secret',
+                'title' => 'visible',
+            ],
+        );
+
+        $GLOBALS['_POST'] = [
+            '_guard' => 'form-secret',
+            'title' => 'visible',
+        ];
+        $GLOBALS['_SERVER'] = ['HTTP_X_FORM_GUARD' => 'header-secret'];
+        $GLOBALS['_SESSION'] = [
+            '__authKey' => 'unrelated-value',
+            '__guardKey' => 'auth-secret',
+            '__id' => 7,
+            '_guard' => 'session-secret',
+        ];
+
+        try {
+            $saved = $this->captureData($collector);
+        } finally {
+            unset($GLOBALS['_SESSION']);
+        }
+
+        self::assertFalse(
+            Yii::$app->has('user', true),
+            'The capture must not instantiate the user component.',
+        );
+        self::assertNotSame(
+            PHP_SESSION_ACTIVE,
+            session_status(),
+            'The capture must not open the session.',
+        );
+        self::assertSame(
+            [
+                '__authKey' => 'unrelated-value',
+                '__guardKey' => SensitiveDataRedactor::PLACEHOLDER,
+                '__id' => 7,
+                '_guard' => SensitiveDataRedactor::PLACEHOLDER,
+            ],
+            $saved['SESSION'] ?? null,
+            'The configured auth-key and CSRF session names must be redacted.',
+        );
+        self::assertSame(
+            [
+                '_guard' => SensitiveDataRedactor::PLACEHOLDER,
+                'title' => 'visible',
+            ],
+            $saved['POST'] ?? null,
+            'The configured CSRF form field must be redacted.',
+        );
+        self::assertSame(
+            ['HTTP_X_FORM_GUARD' => SensitiveDataRedactor::PLACEHOLDER],
+            $saved['SERVER'] ?? null,
+            'The server alias of the configured CSRF header must be redacted.',
+        );
+
+        $requestBody = $saved['requestBody'] ?? null;
+        $requestHeaders = $saved['requestHeaders'] ?? null;
+
+        self::assertIsArray(
+            $requestBody,
+            'Request body must remain an array.',
+        );
+        self::assertIsArray(
+            $requestHeaders,
+            'Request headers must remain an array.',
+        );
+        self::assertSame(
+            [
+                '_guard' => SensitiveDataRedactor::PLACEHOLDER,
+                'title' => 'visible',
+            ],
+            $requestBody['Decoded'] ?? null,
+            'The configured CSRF field must be redacted in the decoded body.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $requestBody['Raw'] ?? null,
+            'The raw body repeating the CSRF field must be suppressed.',
+        );
+        self::assertSame(
+            SensitiveDataRedactor::PLACEHOLDER,
+            $requestHeaders['x-form-guard'] ?? null,
+            'The configured CSRF header must be redacted.',
+        );
+    }
+
+    public function testCaptureRedactsDefaultCsrfAndAuthKeyNames(): void
+    {
+        $collector = $this->makeCollector();
+
+        $GLOBALS['_POST'] = ['_csrf' => 'form-secret'];
+        $GLOBALS['_SESSION'] = [
+            '__authKey' => 'auth-secret',
+            '__id' => 7,
+        ];
+
+        try {
+            $saved = $this->captureData($collector);
+        } finally {
+            unset($GLOBALS['_SESSION']);
+        }
+
+        self::assertSame(
+            [
+                '__authKey' => SensitiveDataRedactor::PLACEHOLDER,
+                '__id' => 7,
+            ],
+            $saved['SESSION'] ?? null,
+            "Yii's default auth-key session name must be redacted.",
+        );
+        self::assertSame(
+            ['_csrf' => SensitiveDataRedactor::PLACEHOLDER],
+            $saved['POST'] ?? null,
+            "Yii's default CSRF form field must be redacted.",
+        );
+    }
+
     public function testCaptureRedactsDefaultHeaderBodyAndSuperglobalSecrets(): void
     {
         $collector = $this->makeCollector();
@@ -712,6 +940,140 @@ final class RequestCollectorTest extends TestCase
         );
     }
 
+    public function testCaptureRedactsQueryValuesInEveryUrlCopyOfABoundPsr7Request(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(
+                queryParams: ['token' => 'query-secret'],
+                serverParams: [
+                    'HTTP_REFERER' => 'https://app.test/form?token=referer-secret&page=4',
+                    'QUERY_STRING' => 'token=query-secret&page=4',
+                    'REQUEST_URI' => '/stock?token=query-secret&page=4',
+                ],
+            ),
+        );
+
+        Yii::$app
+            ->getRequest()
+            ->getHeaders()
+            ->set('Referer', 'https://app.test/form?token=referer-secret&page=4');
+        Yii::$app
+            ->getResponse()
+            ->getHeaders()
+            ->set('Location', '/next?access_token=response-secret');
+
+        $saved = $this->captureData($collector);
+
+        self::assertStringNotContainsString(
+            '-secret',
+            Json::encode($saved),
+            'No copy of a sensitive query value may reach the snapshot.',
+        );
+        self::assertSame(
+            [
+                'HTTP_REFERER' => 'https://app.test/form?token=%5Bredacted%5D&page=4',
+                'QUERY_STRING' => 'token=%5Bredacted%5D&page=4',
+                'REQUEST_URI' => '/stock?token=%5Bredacted%5D&page=4',
+            ],
+            $saved['SERVER'] ?? null,
+            'Server parameters of the bound request must apply the URL policy.',
+        );
+
+        $requestHeaders = $saved['requestHeaders'] ?? null;
+        $responseHeaders = $saved['responseHeaders'] ?? null;
+
+        self::assertIsArray(
+            $requestHeaders,
+            'Request headers must remain an array.',
+        );
+        self::assertIsArray(
+            $responseHeaders,
+            'Response headers must remain an array.',
+        );
+        self::assertSame(
+            'https://app.test/form?token=%5Bredacted%5D&page=4',
+            $requestHeaders['referer'] ?? null,
+            'The referrer header must apply the URL policy.',
+        );
+        self::assertSame(
+            '/next?access_token=%5Bredacted%5D',
+            $responseHeaders['Location'] ?? null,
+            'The redirect location must apply the URL policy.',
+        );
+    }
+
+    public function testCaptureRedactsQueryValuesInEveryUrlCopyOfAClassicRequest(): void
+    {
+        $collector = $this->makeCollector();
+
+        MockerState::addCondition(
+            'yii\\debug\\collectors',
+            'headers_list',
+            [],
+            [
+                'Location: https://app.test/next?token=response-secret&step=2',
+                'malformed-line',
+            ],
+        );
+
+        $request = Yii::$app->getRequest();
+
+        $request
+            ->getHeaders()
+            ->set('Referer', 'https://app.test/form?token=referer-secret&page=4')
+            ->add('X-Original-URL', '/form?api_key=original-secret')
+            ->add('X-Original-URL', '/plain');
+
+        $GLOBALS['_SERVER'] = [
+            'HTTP_REFERER' => 'https://app.test/form?token=referer-secret&page=4',
+            'HTTP_X_ORIGINAL_URL' => '/form?api_key=original-secret',
+            'QUERY_STRING' => 'token=query-secret&page=4',
+            'REDIRECT_QUERY_STRING' => 'token=query-secret&page=4',
+            'REQUEST_URI' => '/form?token=query-secret&page=4',
+            'SCRIPT_NAME' => '/index.php?token=not-a-url-variable',
+        ];
+
+        $saved = $this->captureData($collector);
+
+        self::assertSame(
+            [
+                'HTTP_REFERER' => 'https://app.test/form?token=%5Bredacted%5D&page=4',
+                'HTTP_X_ORIGINAL_URL' => '/form?api_key=%5Bredacted%5D',
+                'QUERY_STRING' => 'token=%5Bredacted%5D&page=4',
+                'REDIRECT_QUERY_STRING' => 'token=%5Bredacted%5D&page=4',
+                'REQUEST_URI' => '/form?token=%5Bredacted%5D&page=4',
+                'SCRIPT_NAME' => '/index.php?token=not-a-url-variable',
+            ],
+            $saved['SERVER'] ?? null,
+            'Every URL-valued server variable must apply the URL policy.',
+        );
+
+        $requestHeaders = $saved['requestHeaders'] ?? null;
+
+        self::assertIsArray(
+            $requestHeaders,
+            'Request headers must remain an array.',
+        );
+        self::assertSame(
+            'https://app.test/form?token=%5Bredacted%5D&page=4',
+            $requestHeaders['referer'] ?? null,
+            'The referrer header must apply the URL policy.',
+        );
+        self::assertSame(
+            ['/form?api_key=%5Bredacted%5D', '/plain'],
+            $requestHeaders['x-original-url'] ?? null,
+            'Every value of a repeated URL header must apply the URL policy.',
+        );
+        self::assertSame(
+            [
+                'Location' => 'https://app.test/next?token=%5Bredacted%5D&step=2',
+                0 => 'malformed-line',
+            ],
+            $saved['responseHeaders'] ?? null,
+            'The redirect location must apply the URL policy.',
+        );
+    }
+
     public function testCaptureRedactsSensitiveValuesFromBoundPsr7Request(): void
     {
         $collector = $this->makeBoundCollector(
@@ -803,6 +1165,50 @@ final class RequestCollectorTest extends TestCase
             SensitiveDataRedactor::PLACEHOLDER,
             $files['api_token'] ?? null,
             'Uploads under a credential field name must be redacted.',
+        );
+    }
+
+    public function testCaptureRedactsTheAuthKeyNameOfALoadedUserComponent(): void
+    {
+        $collector = $this->makeCollector(['user' => ['identityClass' => Identity::class]]);
+
+        Yii::$app->getUser()->authKeyParam = '__runtimeKey';
+
+        $GLOBALS['_SESSION'] = ['__runtimeKey' => 'auth-secret'];
+
+        try {
+            $saved = $this->captureData($collector);
+        } finally {
+            unset($GLOBALS['_SESSION']);
+        }
+
+        self::assertSame(
+            ['__runtimeKey' => SensitiveDataRedactor::PLACEHOLDER],
+            $saved['SESSION'] ?? null,
+            'The auth-key name of the loaded component must be redacted.',
+        );
+    }
+
+    public function testCaptureReplacesAnUninspectableUrlValueWithTheRedactionMarker(): void
+    {
+        $collector = $this->makeBoundCollector(
+            new ServerRequest(
+                serverParams: [
+                    'REDIRECT_URL' => ['/a?token=list-secret', '/b'],
+                    'REQUEST_URI' => new stdClass(),
+                    'UNENCODED_URL' => 404,
+                ],
+            ),
+        );
+
+        self::assertSame(
+            [
+                'REDIRECT_URL' => ['/a?token=%5Bredacted%5D', '/b'],
+                'REQUEST_URI' => SensitiveDataRedactor::PLACEHOLDER,
+                'UNENCODED_URL' => 404,
+            ],
+            $this->captureData($collector)['SERVER'] ?? null,
+            'Objects must be replaced, lists redacted per item and other scalars kept.',
         );
     }
 

@@ -4,20 +4,27 @@ declare(strict_types=1);
 
 namespace yii\debug\collectors;
 
+use Closure;
 use PHPForge\Debug\Capture\CapturePolicy;
+use PHPForge\Debug\Helper\SensitiveDataRedactor;
 use PHPForge\Debug\Panel\Request\{RequestMessage, RequestSnapshot};
 use Yii;
 use yii\base\{InlineAction, InvalidConfigException};
 use yii\helpers\ArrayHelper;
-use yii\web\{Request, Session};
+use yii\web\{Request, Session, User};
 
 use function array_key_exists;
+use function array_map;
 use function count;
+use function explode;
 use function in_array;
 use function is_array;
 use function is_object;
 use function is_string;
 use function method_exists;
+use function str_replace;
+use function strtolower;
+use function substr;
 
 /**
  * Captures the HTTP request and response state for the Request panel.
@@ -26,9 +33,57 @@ use function method_exists;
  * exposes a bound PSR-7 server request through `getPsr7Request()`, as the `yii2-extensions/psr-bridge` request does
  * under RoadRunner or FrankenPHP worker mode, the collector reads the request variables from that request and the
  * response headers from the Yii response instead.
+ *
+ * Besides the module capture policy, the CSRF parameter and header of the request and the session key holding the
+ * identity auth key of the user component are treated as sensitive names. Query values are redacted in every copy of
+ * the request URL the snapshot repeats: URL-valued headers, their server variables, the request URI, the query string
+ * and the `argv` PHP derives from it.
  */
 class RequestCollector extends Collector
 {
+    /**
+     * Server variables holding a bare query string.
+     */
+    private const array QUERY_SERVER_VARIABLES = [
+        'QUERY_STRING',
+        'REDIRECT_QUERY_STRING',
+    ];
+    /**
+     * Header names, in lowercase, whose values are URLs that may carry a query string.
+     */
+    private const array URL_HEADERS = [
+        'content-location',
+        'destination',
+        'location',
+        'referer',
+        'refresh',
+        'x-forwarded-uri',
+        'x-original-uri',
+        'x-original-url',
+        'x-rewrite-url',
+    ];
+    /**
+     * Server variables whose values are URLs or request URIs that may carry a query string.
+     */
+    private const array URL_SERVER_VARIABLES = [
+        'HTTP_CONTENT_LOCATION',
+        'HTTP_DESTINATION',
+        'HTTP_LOCATION',
+        'HTTP_REFERER',
+        'HTTP_REFRESH',
+        'HTTP_X_FORWARDED_URI',
+        'HTTP_X_ORIGINAL_URI',
+        'HTTP_X_ORIGINAL_URL',
+        'HTTP_X_REWRITE_URL',
+        'REDIRECT_URL',
+        'REQUEST_URI',
+        'UNENCODED_URL',
+    ];
+    /**
+     * Session key under which {@see User} keeps the identity auth key unless the component configures another one.
+     */
+    private const string USER_AUTH_KEY_PARAM = '__authKey';
+
     /**
      * @var array<int, string> Variable names whose values should be replaced with `$censorString` in the captured
      * snapshot.
@@ -198,6 +253,8 @@ class RequestCollector extends Collector
 
         $request = Yii::$app->getRequest();
 
+        $policy = $this->capturePolicy()->withAdditionalSensitiveKeys(self::frameworkSensitiveKeys($request));
+
         $psr7Request = self::psr7Request($request);
 
         $headers = $request->getHeaders();
@@ -233,7 +290,7 @@ class RequestCollector extends Collector
         }
 
         $rawBody = $request->getRawBody();
-        $requestBody = $rawBody === '' ? [] : $this->capturePolicy()->redactBody($rawBody, $request->getBodyParams());
+        $requestBody = $rawBody === '' ? [] : $policy->redactBody($rawBody, $request->getBodyParams());
 
         $data = [
             'action' => $action,
@@ -251,8 +308,8 @@ class RequestCollector extends Collector
                 RequestMessage::DECODED->value => $requestBody['decoded'],
                 'Raw' => $requestBody['raw'],
             ],
-            'requestHeaders' => $requestHeaders,
-            'responseHeaders' => $responseHeaders,
+            'requestHeaders' => self::redactUrlHeaders($requestHeaders, $policy),
+            'responseHeaders' => self::redactUrlHeaders($responseHeaders, $policy),
             'route' => $requestedAction !== null ? $requestedAction->getUniqueId() : Yii::$app->requestedRoute,
             'statusCode' => Yii::$app->getResponse()->getStatusCode(),
         ];
@@ -263,7 +320,11 @@ class RequestCollector extends Collector
             );
         }
 
-        return RequestSnapshot::capture($this->applyConfiguredCensors($this->capturePolicy()->redact($data)));
+        if (is_array($data['SERVER'] ?? null)) {
+            $data['SERVER'] = self::redactServerUrls($data['SERVER'], $policy);
+        }
+
+        return RequestSnapshot::capture($this->applyConfiguredCensors($policy->redact($data)));
     }
 
     /**
@@ -300,6 +361,38 @@ class RequestCollector extends Collector
     private function capturePolicy(): CapturePolicy
     {
         return $this->capturePolicy ??= $this->module?->createCapturePolicy() ?? new CapturePolicy();
+    }
+
+    /**
+     * Returns the names under which Yii keeps the CSRF token and the identity auth key in this application.
+     *
+     * The CSRF parameter and header come from the request, the header also under its server-variable name. The
+     * auth-key session key comes from the user component when it is loaded and from its definition otherwise, so the
+     * capture neither instantiates the component nor opens the session; Yii's default `__authKey` applies when neither
+     * names one. Names are matched case-insensitively.
+     *
+     * @param Request $request Request of the current application.
+     *
+     * @return list<string> Form, header, server-variable and session names to treat as sensitive.
+     */
+    private static function frameworkSensitiveKeys(Request $request): array
+    {
+        $user = Yii::$app->has('user', true) ? Yii::$app->get('user') : Yii::$app->getComponents()['user'] ?? null;
+
+        if ($user instanceof User) {
+            $authKeyParam = $user->authKeyParam;
+        } elseif (is_array($user) && is_string($user['authKeyParam'] ?? null)) {
+            $authKeyParam = $user['authKeyParam'];
+        } else {
+            $authKeyParam = self::USER_AUTH_KEY_PARAM;
+        }
+
+        return [
+            $request->csrfParam,
+            $request->csrfHeader,
+            'HTTP_' . str_replace('-', '_', $request->csrfHeader),
+            $authKeyParam,
+        ];
     }
 
     /**
@@ -400,6 +493,83 @@ class RequestCollector extends Collector
         }
 
         return $GLOBALS[$name] ?? null;
+    }
+
+    /**
+     * Applies the URL policy to the server variables that repeat the request URL, a URL-valued header or the query
+     * string.
+     *
+     * With `register_argc_argv` enabled, PHP fills `argv` of a Web request with the query string split on `+`; when
+     * `argv` holds that split, it and `argc` are rebuilt from the redacted query string.
+     *
+     * @param array<array-key, mixed> $server Server variables keyed by name.
+     * @param CapturePolicy $policy Policy redacting the sensitive query values.
+     *
+     * @return array<array-key, mixed> Server variables without the sensitive query values.
+     */
+    private static function redactServerUrls(array $server, CapturePolicy $policy): array
+    {
+        $redactQuery = static fn(string $query): string => substr($policy->redactUrl("?{$query}"), 1);
+
+        $query = $server['QUERY_STRING'] ?? null;
+
+        foreach ($server as $name => $value) {
+            if (in_array($name, self::QUERY_SERVER_VARIABLES, true)) {
+                $server[$name] = self::redactUrlValue($value, $redactQuery);
+            } elseif (in_array($name, self::URL_SERVER_VARIABLES, true)) {
+                $server[$name] = self::redactUrlValue($value, $policy->redactUrl(...));
+            }
+        }
+
+        if (is_string($query) && ($server['argv'] ?? null) === explode('+', $query)) {
+            $server['argv'] = explode('+', $redactQuery($query));
+            $server['argc'] = count($server['argv']);
+        }
+
+        return $server;
+    }
+
+    /**
+     * Applies the URL policy to the headers whose values are URLs, such as `Referer` and `Location`.
+     *
+     * @param array<array-key, mixed> $headers Header values keyed by name; names are matched case-insensitively.
+     * @param CapturePolicy $policy Policy redacting the sensitive query values.
+     *
+     * @return array<array-key, mixed> Headers without the sensitive query values.
+     */
+    private static function redactUrlHeaders(array $headers, CapturePolicy $policy): array
+    {
+        foreach ($headers as $name => $value) {
+            if (in_array(strtolower("{$name}"), self::URL_HEADERS, true)) {
+                $headers[$name] = self::redactUrlValue($value, $policy->redactUrl(...));
+            }
+        }
+
+        return $headers;
+    }
+
+    /**
+     * Redacts one URL-valued entry: a string, or a list of them for a repeated header.
+     *
+     * An object cannot be inspected and is replaced by the redaction marker; `null` and other scalars carry no query
+     * string and are kept.
+     *
+     * @param mixed $value Captured value.
+     * @param Closure(string): string $redact Redaction applied to each string.
+     *
+     * @return mixed Value without the sensitive query values.
+     */
+    private static function redactUrlValue(mixed $value, Closure $redact): mixed
+    {
+        return match (true) {
+            is_string($value) => $redact($value),
+            is_array($value) => array_map(
+                static fn(mixed $item): mixed => self::redactUrlValue($item, $redact),
+                $value,
+            ),
+            is_object($value) => SensitiveDataRedactor::PLACEHOLDER,
+            default => $value,
+        };
     }
 
     /**

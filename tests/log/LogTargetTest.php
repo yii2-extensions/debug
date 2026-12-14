@@ -19,6 +19,8 @@ use yii\debug\{LogTarget, Module, Panel};
 use yii\debug\panels\{ConfigPanel, JsonPanel, LogPanel};
 use yii\debug\panels\console\ConsoleColumn;
 use yii\debug\storage\SnapshotStore;
+use yii\debug\tests\support\stub\dispatcher\DispatchingCollector;
+use yii\debug\tests\support\stub\inertia\CompatibleManager;
 use yii\debug\tests\support\TestCase;
 use yii\log\Logger;
 
@@ -27,6 +29,7 @@ use function file_put_contents;
 use function glob;
 use function is_array;
 use function is_dir;
+use function mkdir;
 use function reset;
 use function rmdir;
 use function sys_get_temp_dir;
@@ -477,6 +480,60 @@ final class LogTargetTest extends TestCase
         $this->cleanupDataPath($module);
     }
 
+    public function testExportDetachesTheCollectorsTheModuleAttached(): void
+    {
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
+
+        $component = new CompatibleManager();
+
+        Yii::$app->set('inertia', $component);
+
+        $module = $this->newModuleWithIsolatedDataPath(
+            [
+                'collectors' => ['app.example' => new DispatchingCollector()],
+                'dispatchers' => ['app.example' => 'inertia'],
+            ],
+        );
+
+        $module->getDispatcherAttacher()->attach(Yii::$app);
+
+        self::assertNotNull(
+            $component->eventDispatcher,
+            'The collector must be attached before the capture is written.',
+        );
+
+        (new LogTarget($module))->export();
+
+        self::assertNull(
+            $component->eventDispatcher,
+            'Writing the capture must detach the collector from the component.',
+        );
+
+        $module->getDispatcherAttacher()->attach(Yii::$app);
+
+        unlink("{$module->dataPath}/index.lock");
+        mkdir("{$module->dataPath}/index.lock");
+
+        try {
+            (new LogTarget($module))->export();
+
+            self::fail(
+                'An invalid lock path must make snapshot persistence fail.',
+            );
+        } catch (InvalidConfigException) {
+            self::assertNull(
+                $component->eventDispatcher,
+                'A failed write must still detach the collector.',
+            );
+        } finally {
+            rmdir("{$module->dataPath}/index.lock");
+
+            $this->cleanupDataPath($module);
+        }
+    }
+
     public function testExportDoesNotPersistRequestSecretsToJson(): void
     {
         $request = Yii::$app->getRequest();
@@ -520,6 +577,55 @@ final class LogTargetTest extends TestCase
         );
 
         $this->cleanupDataPath($module);
+    }
+
+    public function testExportKeepsTheRetainedMailOfAStoreWithAnotherDataPath(): void
+    {
+        Yii::$app
+            ->getRequest()
+            ->setUrl('dummy');
+
+        $runtime = sys_get_temp_dir() . '/debug-stores-' . uniqid();
+
+        $red = new Module('red', null, ['dataPath' => "{$runtime}/red"]);
+        $blue = new Module('blue', null, ['dataPath' => "{$runtime}/blue"]);
+
+        $redMail = self::mailCollectorOf($red)->getMailPath();
+
+        mkdir($redMail, 0o777, true);
+        file_put_contents("{$redMail}/receipt.eml", 'message');
+        touch("{$redMail}/receipt.eml", time() - 90_000);
+
+        $this->writeDebugSnapshot(
+            $red,
+            'red-tag',
+            [],
+            [
+                'mailCount' => 1,
+                'mailFiles' => ['receipt.eml'],
+            ],
+        );
+
+        $blue
+            ->getCollectorCoordinator()
+            ->startup();
+
+        (new LogTarget($blue))->export();
+
+        self::assertNotSame(
+            $redMail,
+            self::mailCollectorOf($blue)->getMailPath(),
+            'Each store must keep its mail in its own directory.',
+        );
+        self::assertFileExists(
+            "{$redMail}/receipt.eml",
+            'Another store must not delete mail its own capture still references.',
+        );
+
+        $this->cleanupDataPath($red);
+        $this->cleanupDataPath($blue);
+
+        @rmdir($runtime);
     }
 
     public function testExportRemovesCapturedMailWhenSnapshotPersistenceFails(): void
@@ -1285,6 +1391,19 @@ final class LogTargetTest extends TestCase
         }
 
         @rmdir($dataPath);
+    }
+
+    private static function mailCollectorOf(Module $module): MailCollector
+    {
+        $collector = $module->getCollectorCoordinator()->collector('mail');
+
+        self::assertInstanceOf(
+            MailCollector::class,
+            $collector,
+            'Mail collector must be registered.',
+        );
+
+        return $collector;
     }
 
     /**

@@ -11,12 +11,15 @@ use Xepozz\InternalMocker\MockerState;
 use Yii;
 use yii\base\Event;
 use yii\debug\collectors\MailCollector;
+use yii\debug\exception\Message;
+use yii\debug\Module;
 use yii\debug\tests\support\Captured;
 use yii\debug\tests\support\TestCase;
 use yii\log\Logger;
 use yii\mail\{BaseMailer, MailEvent, MessageInterface};
 use yii\symfonymailer\Mailer;
 
+use function array_column;
 use function fileperms;
 use function glob;
 use function sys_get_temp_dir;
@@ -26,8 +29,9 @@ use function uniqid;
 use const DIRECTORY_SEPARATOR;
 
 /**
- * Unit tests for {@see MailCollector} covering the mailer listener capture, the recipient-list flattening, the `.eml`
- * file bookkeeping, and the startup/shutdown lifecycle.
+ * Unit tests for {@see MailCollector} covering the mailer listener capture, the recipient-list flattening, the mail
+ * directory of each store, the `.eml` file bookkeeping with its reported cleanup failures, and the startup/shutdown
+ * lifecycle.
  *
  * @phpstan-import-type LogMessage from Logger
  */
@@ -140,6 +144,78 @@ final class MailCollectorTest extends TestCase
                 [null],
             ),
             "Unsupported input must collapse to ''.",
+        );
+    }
+
+    public function testDeleteFileStaysSilentWhenTheFileIsAlreadyGone(): void
+    {
+        MockerState::addCondition('yii\\debug\\collectors', 'error_log', [], true, true);
+
+        $this->invokeStatic(
+            MailCollector::class,
+            'deleteFile',
+            [sys_get_temp_dir() . '/yii2-debug-mail-gone-' . uniqid('', true) . '.eml'],
+        );
+
+        self::assertSame(
+            [],
+            MockerState::getTraces('yii\\debug\\collectors', 'error_log'),
+            'A file removed by another process must not be reported.',
+        );
+    }
+
+    public function testGetMailPathFollowsTheModuleDataPathWhileTheDefaultIsKept(): void
+    {
+        $this->mockWebApplication();
+
+        $default = new Module('debug');
+        $custom = new Module('debug', null, ['dataPath' => '@runtime/debug-blue']);
+
+        self::assertSame(
+            Yii::getAlias('@runtime/debug/mail'),
+            self::mailCollector($default)->getMailPath(),
+            'The default data path must keep the existing mail directory.',
+        );
+        self::assertSame(
+            Yii::getAlias('@runtime/debug-blue') . DIRECTORY_SEPARATOR . 'mail',
+            self::mailCollector($custom)->getMailPath(),
+            'Another data path must get its own mail directory.',
+        );
+    }
+
+    public function testGetMailPathKeepsAConfiguredDirectory(): void
+    {
+        $this->mockWebApplication();
+
+        $module = new Module(
+            'debug',
+            null,
+            [
+                'collectors' => [
+                    'mail' => [
+                        'class' => MailCollector::class,
+                        'mailPath' => '@runtime/shared-mail',
+                    ],
+                ],
+                'dataPath' => '@runtime/debug-blue',
+            ],
+        );
+
+        self::assertSame(
+            Yii::getAlias('@runtime/shared-mail'),
+            self::mailCollector($module)->getMailPath(),
+            'A configured directory must win over the data path.',
+        );
+    }
+
+    public function testGetMailPathResolvesTheDefaultWithoutAModule(): void
+    {
+        $this->mockWebApplication();
+
+        self::assertSame(
+            Yii::getAlias('@runtime/debug/mail'),
+            (new MailCollector())->getMailPath(),
+            'A collector without a module must resolve the default directory.',
         );
     }
 
@@ -490,9 +566,42 @@ final class MailCollectorTest extends TestCase
         rmdir($path);
     }
 
+    public function testReconcileFilesReportsAFileThatCannotBeDeleted(): void
+    {
+        $this->mockWebApplication();
+
+        $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'yii2-debug-mail-locked-' . uniqid('', true);
+
+        $orphan = $path . DIRECTORY_SEPARATOR . 'orphan.eml';
+
+        mkdir($path, recursive: true);
+        file_put_contents($orphan, 'orphan');
+        touch($orphan, 10_000);
+
+        MockerState::addCondition('yii\\debug\\collectors', 'unlink', [$orphan], false);
+        MockerState::addCondition('yii\\debug\\collectors', 'error_log', [], true, true);
+
+        $collector = new MailCollector();
+
+        $collector->mailPath = $path;
+
+        $collector->reconcileFiles([]);
+
+        self::assertSame(
+            [[Message::CAPTURED_MAIL_FILE_DELETE_FAILED->getMessage($orphan)]],
+            array_column(MockerState::getTraces('yii\\debug\\collectors', 'error_log'), 'arguments'),
+            'An orphan that cannot be deleted must be reported.',
+        );
+
+        unlink($orphan);
+        rmdir($path);
+    }
+
     public function testReconcileFilesReturnsWhenTheMailGlobFails(): void
     {
         $this->mockWebApplication();
+
+        MockerState::addCondition('yii\\debug\\collectors', 'error_log', [], true, true);
 
         $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'yii2-debug-mail-glob-failure-' . uniqid('', true);
 
@@ -518,8 +627,43 @@ final class MailCollectorTest extends TestCase
             $orphan,
             'A glob failure must return before attempting orphan cleanup.',
         );
+        self::assertSame(
+            [[Message::CAPTURED_MAIL_DIRECTORY_READ_FAILED->getMessage($path)]],
+            array_column(MockerState::getTraces('yii\\debug\\collectors', 'error_log'), 'arguments'),
+            'A directory that cannot be listed must be reported.',
+        );
 
         unlink($orphan);
+        rmdir($path);
+    }
+
+    public function testRemoveFilesReportsAFileThatCannotBeDeleted(): void
+    {
+        $this->mockWebApplication();
+
+        $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'yii2-debug-mail-evicted-' . uniqid('', true);
+
+        $evicted = $path . DIRECTORY_SEPARATOR . 'evicted.eml';
+
+        mkdir($path, recursive: true);
+        file_put_contents($evicted, 'evicted');
+
+        MockerState::addCondition('yii\\debug\\collectors', 'unlink', [$evicted], false);
+        MockerState::addCondition('yii\\debug\\collectors', 'error_log', [], true, true);
+
+        $collector = new MailCollector();
+
+        $collector->mailPath = $path;
+
+        $collector->removeFiles(['evicted.eml']);
+
+        self::assertSame(
+            [[Message::CAPTURED_MAIL_FILE_DELETE_FAILED->getMessage($evicted)]],
+            array_column(MockerState::getTraces('yii\\debug\\collectors', 'error_log'), 'arguments'),
+            'An evicted mail file that cannot be deleted must be reported.',
+        );
+
+        unlink($evicted);
         rmdir($path);
     }
 
@@ -602,6 +746,19 @@ final class MailCollectorTest extends TestCase
     private static function loggedMessages(): array
     {
         return Yii::getLogger()->messages;
+    }
+
+    private static function mailCollector(Module $module): MailCollector
+    {
+        $collector = $module->getCollectorCoordinator()->collector('mail');
+
+        self::assertInstanceOf(
+            MailCollector::class,
+            $collector,
+            'Mail collector must be registered.',
+        );
+
+        return $collector;
     }
 
     /**

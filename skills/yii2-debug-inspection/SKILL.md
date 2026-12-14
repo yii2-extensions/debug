@@ -64,8 +64,9 @@ collector and panel under the matching ID, then connect an existing component vi
 preconfigured dispatcher. For Inertia, construct the collector with the module capture policy so props and URLs receive
 redaction. Registration alone does not configure the application component or its build.
 
-Extend default sensitive keys instead of replacing them. Request redaction does not make log messages or SQL values safe
-to share. Review a capture before attaching it to a report; avoid logging secrets to test redaction.
+Extend default sensitive keys instead of replacing them. Request redaction does not make text log messages, SQL values,
+mail content, dumps or profiling labels safe to share. Review a capture before attaching it to a report; avoid logging
+secrets to test redaction.
 
 Make an HTML application request that renders `endBody()`, open its toolbar chips and History, and confirm a known
 non-sensitive log entry. JSON responses have no injected HTML toolbar. Inspect debug response headers and History for
@@ -85,6 +86,11 @@ Do not "fix" these; they are contracts of the installed package:
   are resolved to an IP per request. An address outside both is denied before `checkAccessCallback` runs, and any
   callback result other than `true` denies.
 - Debugger pages send `noindex` and `SAMEORIGIN` headers. Captures beyond `historySize` (50 by default) are pruned.
+- Captured mail lives in the `mail` directory of `dataPath` unless the mail collector configures `mailPath`; a mail
+  download serves only a regular file a retained capture references.
+- Request redacts the configured CSRF parameter and header, the identity auth-key session key and sensitive query values
+  in every copy of the request URL. An exception the error handler logs appears in Logs with redacted messages and
+  without stack-trace text; other text log messages are stored as written.
 - The Events collector captures neither context (`captureContext`) nor source traces (`traceLimit`) unless enabled.
 - With a request component that exposes a bound PSR-7 request through `getPsr7Request()` (`yii2-extensions/psr-bridge`
   under RoadRunner or FrankenPHP worker mode), Request reads its variables from that request and its response headers

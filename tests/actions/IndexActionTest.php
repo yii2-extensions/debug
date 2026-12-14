@@ -4,23 +4,47 @@ declare(strict_types=1);
 
 namespace yii\debug\tests\actions;
 
-use Exception;
 use PHPForge\Debug\Panel\Config\ConfigSnapshot;
 use PHPUnit\Framework\Attributes\{Group, TestWith};
 use ReflectionMethod;
 use Yii;
-use yii\debug\actions\{IndexAction, ViewAction};
+use yii\debug\actions\IndexAction;
 use yii\debug\exception\Message;
 use yii\debug\tests\support\ActionTestCase;
 use yii\debug\widgets\shell\ShellContext;
+use yii\web\BadRequestHttpException;
+
+use function array_key_first;
 
 /**
  * Unit tests for {@see IndexAction} covering history rendering with a cursor, captured shell metadata, the comparison
- * form for two captures, the status column with its filter, and empty-manifest rejection.
+ * form for two captures, the status column with its filter, the empty History of an empty store, and the rejection of
+ * non-scalar filter values.
  */
 #[Group('actions')]
 final class IndexActionTest extends ActionTestCase
 {
+    public function testActionIndexIgnoresAFilterScopeThatIsNotAList(): void
+    {
+        $module = $this->bootDebugModule();
+
+        $this->writeDebugSnapshot($module, 'tag-index-scope', []);
+
+        $_GET['Debug'] = 'plain';
+
+        $html = $this->runDebugAction(new IndexAction('index'), $module);
+
+        self::assertIsString(
+            $html,
+            'Index action must return rendered HTML.',
+        );
+        self::assertStringContainsString(
+            'tag-index-scope',
+            $html,
+            'A scope that holds no filter list must leave the grid unfiltered.',
+        );
+    }
+
     public function testActionIndexMarksConsoleRunsInTheirOwnColumn(): void
     {
         $module = $this->bootDebugModule();
@@ -98,6 +122,11 @@ final class IndexActionTest extends ActionTestCase
             $html,
             'Console filter must follow the AJAX filter in the same style.',
         );
+        self::assertStringContainsString(
+            'data-key="1"',
+            $html,
+            'History rows must be keyed by position, newest first.',
+        );
     }
 
     public function testActionIndexPropagatesCursorFromQueryParam(): void
@@ -121,6 +150,33 @@ final class IndexActionTest extends ActionTestCase
             '',
             $html,
             'Index must still render when a cursor query param is present.',
+        );
+    }
+
+    public function testActionIndexRendersAnEmptyHistoryWhenNothingIsCaptured(): void
+    {
+        $module = $this->bootDebugModule();
+
+        $html = $this->runDebugAction(new IndexAction('index'), $module);
+
+        self::assertIsString(
+            $html,
+            'Index action must return rendered HTML.',
+        );
+        self::assertStringContainsString(
+            'name="Debug[tag]"',
+            $html,
+            'An empty store must still render the History filters.',
+        );
+        self::assertStringContainsString(
+            'No results found.',
+            $html,
+            'An empty store must render an empty grid.',
+        );
+        self::assertSame(
+            200,
+            Yii::$app->getResponse()->getStatusCode(),
+            'An empty store is not an error.',
         );
     }
 
@@ -301,18 +357,22 @@ final class IndexActionTest extends ActionTestCase
         );
     }
 
-    public function testThrowExceptionWhenIndexCalledOnEmptyManifest(): void
+    /**
+     * @param array<string, mixed> $filters Filter values submitted under the History form name.
+     */
+    #[TestWith([['tag' => ['x']]])]
+    #[TestWith([['console' => ['1']]])]
+    public function testThrowBadRequestHttpExceptionForANonScalarFilterValue(array $filters): void
     {
         $module = $this->bootDebugModule();
 
-        $action = new ViewAction('view');
+        $this->writeDebugSnapshot($module, 'tag-index-filter', []);
 
-        $action->setModule($module);
+        $_GET['Debug'] = $filters;
 
-
-        $this->expectException(Exception::class);
+        $this->expectException(BadRequestHttpException::class);
         $this->expectExceptionMessage(
-            Message::DEBUG_DATA_EMPTY->getMessage(),
+            Message::HISTORY_FILTER_INVALID->getMessage((string) array_key_first($filters)),
         );
 
         $this->runDebugAction(new IndexAction('index'), $module);

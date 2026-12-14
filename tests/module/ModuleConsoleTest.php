@@ -25,7 +25,8 @@ use function uniqid;
 
 /**
  * Unit tests for {@see Module} in a console application covering the bootstrap wiring, the {@see Module::$skipCommands}
- * gate with the database recording it stops, and the absence of routable debugger actions.
+ * gate with the database recording it stops, the state it restores when one application runs several commands, and
+ * the absence of routable debugger actions.
  *
  * {@see ModuleConsoleProvider} for test case data providers.
  */
@@ -95,6 +96,34 @@ final class ModuleConsoleTest extends TestCase
         );
     }
 
+    public function testBeforeRequestCapturesAgainAfterASkippedCommandInTheSameApplication(): void
+    {
+        $db = $this->bootModuleWithDatabase();
+
+        $logTarget = self::module()->getLogTarget();
+
+        $this->beginCommand(['queue/listen']);
+
+        self::assertFalse(
+            $logTarget->enabled,
+            'Skipped command must disable the log target.',
+        );
+
+        $this->beginCommand(['probe/run', 'alice']);
+
+        $db->createCommand('SELECT 1')->queryScalar();
+
+        self::assertTrue(
+            $logTarget->enabled,
+            'A captured command must enable the log target the skipped command disabled.',
+        );
+        self::assertCount(
+            1,
+            DebugPdoStatement::$rowCounts,
+            'A captured command must record row counts again.',
+        );
+    }
+
     /**
      * @param list<string> $params Command-line tokens after the program name.
      */
@@ -121,6 +150,73 @@ final class ModuleConsoleTest extends TestCase
         self::assertNull(
             Captured::console(self::consoleCollector($module)),
             'Skipped command must start no collector.',
+        );
+    }
+
+    public function testBeforeRequestDropsTheBufferOfAPreviousCommandBeforeSkipping(): void
+    {
+        $db = $this->bootModuleWithDatabase();
+
+        $logTarget = self::module()->getLogTarget();
+
+        $this->beginCommand(['probe/run', 'alice']);
+
+        $db->createCommand('SELECT 1')->queryScalar();
+
+        Yii::getLogger()->flush();
+
+        self::assertNotSame(
+            [],
+            $logTarget->messages,
+            'The captured command must buffer its messages.',
+        );
+
+        $this->beginCommand(['queue/listen']);
+
+        self::assertSame(
+            [],
+            $logTarget->messages,
+            'A skipped command must not keep the messages of the previous command.',
+        );
+        self::assertFalse(
+            $logTarget->enabled,
+            'Skipped command must disable the log target.',
+        );
+        self::assertSame(
+            [],
+            DebugPdoStatement::$rowCounts,
+            'A skipped command must not keep the row counts of the previous command.',
+        );
+    }
+
+    public function testBeforeRequestKeepsALogTargetTheApplicationDisabled(): void
+    {
+        $module = $this->bootModule();
+
+        $logTarget = $module->getLogTarget();
+
+        $logTarget->enabled = false;
+
+        $this->beginCommand(['help']);
+        $this->beginCommand(['probe/run', 'alice']);
+
+        self::assertFalse(
+            $logTarget->enabled,
+            'A captured command must not enable a log target the application disabled.',
+        );
+
+        $logTarget->enabled = true;
+
+        $this->beginCommand(['help']);
+        $this->beginCommand(['probe/run', 'alice']);
+
+        $logTarget->enabled = false;
+
+        $this->beginCommand(['probe/run', 'alice']);
+
+        self::assertFalse(
+            $logTarget->enabled,
+            'Restoring after a skip must not enable the log target again for a later command.',
         );
     }
 
@@ -395,5 +491,18 @@ final class ModuleConsoleTest extends TestCase
         );
 
         return $collector;
+    }
+
+    private static function module(): Module
+    {
+        $module = Yii::$app->getModule('debug');
+
+        self::assertInstanceOf(
+            Module::class,
+            $module,
+            'Debug module must be registered.',
+        );
+
+        return $module;
     }
 }

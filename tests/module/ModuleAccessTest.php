@@ -8,25 +8,73 @@ use PHPUnit\Framework\Attributes\{DataProviderExternal, Group, TestWith};
 use ReflectionMethod;
 use Yii;
 use yii\base\{Action, Controller};
+use yii\debug\actions\{
+    Action as DebugAction,
+    CompareAction,
+    DownloadMailAction,
+    IndexAction,
+    PhpInfoAction,
+    ToolbarDataAction,
+    ViewAction,
+};
+use yii\debug\actions\db\ExplainAction;
+use yii\debug\actions\queue\JobAction;
 use yii\debug\exception\Message;
 use yii\debug\Module;
 use yii\debug\tests\provider\ModuleProvider;
 use yii\debug\tests\support\ModuleTestCase;
 use yii\log\Dispatcher;
-use yii\web\ForbiddenHttpException;
+use yii\web\{ForbiddenHttpException, MethodNotAllowedHttpException};
 
 use function is_array;
 use function is_string;
 
 /**
  * Unit tests for {@see Module} covering `checkAccess` callbacks, IP/CIDR and hostname allowlists, denial warnings,
- * runtime allowlist changes, and action-specific access-denial handling.
+ * runtime allowlist changes, action-specific access-denial handling, and the request methods of read-only actions.
  *
  * {@see ModuleProvider} for test case data providers.
  */
 #[Group('module')]
 final class ModuleAccessTest extends ModuleTestCase
 {
+    /**
+     * @param class-string<DebugAction> $class Built-in action that only reads captures.
+     */
+    #[TestWith([CompareAction::class])]
+    #[TestWith([DownloadMailAction::class])]
+    #[TestWith([ExplainAction::class])]
+    #[TestWith([IndexAction::class])]
+    #[TestWith([JobAction::class])]
+    #[TestWith([PhpInfoAction::class])]
+    #[TestWith([ToolbarDataAction::class])]
+    #[TestWith([ViewAction::class])]
+    public function testBeforeActionAcceptsGetAndHeadOnAReadOnlyAction(string $class): void
+    {
+        $module = $this->allowedModule();
+
+        foreach (['GET', 'HEAD'] as $method) {
+            $_SERVER['REQUEST_METHOD'] = $method;
+
+            self::assertTrue(
+                $module->beforeAction(new $class('read')),
+                "'{$method}' must reach an action that only reads captures.",
+            );
+        }
+    }
+
+    public function testBeforeActionLeavesOtherActionsToTheirOwnMethodRules(): void
+    {
+        $module = $this->allowedModule();
+
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+
+        self::assertTrue(
+            $module->beforeAction(new Action('custom', new Controller('default', $module))),
+            'An action outside the built-in read-only set must keep its own method rules.',
+        );
+    }
+
     public function testBeforeActionReturnsFalseForToolbarDataRouteUnderAccessDenial(): void
     {
         $module = new Module('debug');
@@ -198,6 +246,29 @@ final class ModuleAccessTest extends ModuleTestCase
         );
     }
 
+    public function testThrowForbiddenHttpExceptionBeforeTheMethodCheckForADeniedAddress(): void
+    {
+        $module = new Module('debug');
+
+        $module->allowedIPs = ['10.0.0.1'];
+        $module->disableIpRestrictionWarning = true;
+
+        Yii::$app->setModule(
+            'debug',
+            $module,
+        );
+
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+
+        $this->expectException(ForbiddenHttpException::class);
+        $this->expectExceptionMessage(
+            Message::ACCESS_DENIED->getMessage(),
+        );
+
+        $module->beforeAction(new IndexAction('index'));
+    }
+
     public function testThrowForbiddenHttpExceptionForRemovedToolbarActionUnderAccessDenial(): void
     {
         $module = new Module('debug');
@@ -244,6 +315,62 @@ final class ModuleAccessTest extends ModuleTestCase
         );
 
         $module->beforeAction($action);
+    }
+
+    /**
+     * @param class-string<DebugAction> $class Built-in action that only reads captures.
+     */
+    #[TestWith([CompareAction::class, 'POST'])]
+    #[TestWith([DownloadMailAction::class, 'PUT'])]
+    #[TestWith([ExplainAction::class, 'POST'])]
+    #[TestWith([IndexAction::class, 'DELETE'])]
+    #[TestWith([JobAction::class, 'POST'])]
+    #[TestWith([PhpInfoAction::class, 'PATCH'])]
+    #[TestWith([ToolbarDataAction::class, 'POST'])]
+    #[TestWith([ViewAction::class, 'POST'])]
+    public function testThrowMethodNotAllowedHttpExceptionForAWriteMethodOnAReadOnlyAction(
+        string $class,
+        string $method,
+    ): void {
+        $module = $this->allowedModule();
+
+        $_SERVER['REQUEST_METHOD'] = $method;
+
+        try {
+            $module->beforeAction(new $class('read'));
+
+            self::fail(
+                "'{$method}' must be refused.",
+            );
+        } catch (MethodNotAllowedHttpException $exception) {
+            self::assertSame(
+                Message::GET_OR_HEAD_ONLY->getMessage(),
+                $exception->getMessage(),
+                'The refusal must name the allowed methods.',
+            );
+            self::assertSame(
+                'GET, HEAD',
+                Yii::$app->getResponse()->getHeaders()->get('Allow'),
+                "The response must list the allowed methods in 'Allow'.",
+            );
+        }
+    }
+
+    /**
+     * Builds a module that allows every address, registered on the application.
+     */
+    private function allowedModule(): Module
+    {
+        $module = new Module('debug');
+
+        $module->allowedIPs = ['*'];
+
+        Yii::$app->setModule(
+            'debug',
+            $module,
+        );
+
+        return $module;
     }
 
     /**
