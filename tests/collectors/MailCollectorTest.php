@@ -177,7 +177,7 @@ final class MailCollectorTest extends TestCase
             'The default data path must keep the existing mail directory.',
         );
         self::assertSame(
-            Yii::getAlias('@runtime/debug-blue') . DIRECTORY_SEPARATOR . 'mail',
+            Yii::getAlias('@runtime/debug-blue') . '/mail',
             self::mailCollector($custom)->getMailPath(),
             'Another data path must get its own mail directory.',
         );

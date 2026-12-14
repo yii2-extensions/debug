@@ -76,7 +76,7 @@ class MailCollector extends Collector
             return Yii::getAlias($this->mailPath);
         }
 
-        return $this->module->dataPath . DIRECTORY_SEPARATOR . 'mail';
+        return $this->module->dataPath . '/mail';
     }
 
     /**
