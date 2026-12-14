@@ -671,6 +671,21 @@ final class UserPanelTest extends TestCase
         );
     }
 
+    public function testGetUserReturnsConfiguredUserInstance(): void
+    {
+        $panel = $this->makePanel(UserPanel::class);
+
+        $user = new User(['identityClass' => Identity::class]);
+
+        $panel->userComponent = $user;
+
+        self::assertSame(
+            $user,
+            $panel->getUser(),
+            'Configured User instance must round-trip.',
+        );
+    }
+
     public function testGetUsersFilterModelReturnsConfiguredInstance(): void
     {
         $panel = $this->makePanel(UserPanel::class);
