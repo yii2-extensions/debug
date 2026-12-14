@@ -94,20 +94,19 @@ class LogTarget extends Target
      * Captures every panel into a typed DTO, writes one JSON snapshot, and updates the JSON manifest.
      *
      * A failing panel is isolated as a {@see PanelFailure}; root, encoding, and filesystem failures remain explicit.
-     * Once the collectors stop, the module's collectors are detached from the components they observed, also after a
-     * failed write.
+     * Releases buffered messages and detaches the collectors even if the summary or the write fails.
      *
      * @throws Exception when the debug data directory cannot be created.
      */
     public function export(): void
     {
-        $summary = $this->collectSummary();
-
         $coordinator = $this->module->getCollectorCoordinator();
 
         try {
-            $this->write($coordinator, $summary);
+            $this->write($coordinator);
         } finally {
+            $this->messages = [];
+
             $this->module->getDispatcherAttacher()->detach();
         }
     }
@@ -376,11 +375,11 @@ class LogTarget extends Target
      * Captures every panel inside a complete collector lifecycle and commits the snapshot with its mail cleanup.
      *
      * @param CollectorCoordinator $coordinator Coordinator driving the module collectors.
-     * @param RequestSummary $summary Manifest entry describing the current request.
      */
-    private function write(CollectorCoordinator $coordinator, RequestSummary $summary): void
+    private function write(CollectorCoordinator $coordinator): void
     {
-        $coordinator->run(function () use ($coordinator, $summary): void {
+        $coordinator->run(function () use ($coordinator): void {
+            $summary = $this->collectSummary();
             $collectorSnapshot = $coordinator->capture($summary);
 
             $panels = $collectorSnapshot->panels;

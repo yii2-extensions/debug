@@ -13,12 +13,14 @@ use PHPUnit\Framework\Attributes\{Group, RequiresOperatingSystemFamily, TestWith
 use ReflectionMethod;
 use RuntimeException;
 use Yii;
-use yii\base\{Exception, InvalidConfigException};
+use yii\base\{Application, Exception, InvalidConfigException};
 use yii\debug\collectors\MailCollector;
 use yii\debug\{LogTarget, Module, Panel};
 use yii\debug\panels\{ConfigPanel, JsonPanel, LogPanel};
 use yii\debug\panels\console\ConsoleColumn;
 use yii\debug\storage\SnapshotStore;
+use yii\debug\tests\support\stub\cache\CacheCollector;
+use yii\debug\tests\support\stub\CustomCollector;
 use yii\debug\tests\support\stub\dispatcher\DispatchingCollector;
 use yii\debug\tests\support\stub\inertia\CompatibleManager;
 use yii\debug\tests\support\TestCase;
@@ -577,6 +579,170 @@ final class LogTargetTest extends TestCase
         );
 
         $this->cleanupDataPath($module);
+    }
+
+    public function testExportFailureDuringSummaryClearsWorkerState(): void
+    {
+        $failure = new RuntimeException(
+            'Synthetic summary failure.',
+        );
+
+        [$target, $cache, $counter, $component, $dispatcher] = $this->startWorkerRequest($failure);
+
+        try {
+            $failedTag = $target->tag;
+
+            self::assertSame(
+                $dispatcher,
+                $component->eventDispatcher,
+                'The first request must attach its dispatcher.',
+            );
+
+            $this->failWorkerCapture($target, $cache, $failure);
+
+            self::assertSame(
+                1,
+                $counter->shutdownCount,
+                'The failed cycle must stop each collector once.',
+            );
+            self::assertNull(
+                $cache->capture(),
+                'The failed collector must be inactive.',
+            );
+            self::assertNull(
+                $component->eventDispatcher,
+                'A summary failure must detach the dispatcher.',
+            );
+            self::assertSame(
+                [],
+                $target->messages,
+                'The failed capture must release buffered messages.',
+            );
+            self::assertNull(
+                $target->loadSnapshot($failedTag),
+                'A failed summary must not publish a snapshot.',
+            );
+        } finally {
+            $this->cleanupWorker($target);
+        }
+    }
+
+    public function testExportIsolatesWorkerRequestsAfterSummaryFailure(): void
+    {
+        $failure = new RuntimeException(
+            'Synthetic summary failure.',
+        );
+
+        [$target, $cache, $counter, $component, $dispatcher] = $this->startWorkerRequest($failure);
+
+        $app = Yii::$app;
+
+        $disabled = new LogTarget($target->module, ['enabled' => false]);
+
+        $app
+            ->getLog()
+            ->targets['disabled'] = $disabled;
+
+        try {
+            $failedTag = $target->tag;
+
+            $this->failWorkerCapture($target, $cache, $failure);
+
+            $app->trigger(Application::EVENT_BEFORE_REQUEST);
+
+            self::assertNotSame(
+                $failedTag,
+                $target->tag,
+                'The next request must rotate its tag.',
+            );
+            self::assertSame(
+                2,
+                $counter->startupCount,
+                'The next request must restart the collectors.',
+            );
+            self::assertSame(
+                ['operations' => []],
+                $cache->capture(),
+                'The new collector cycle must start empty.',
+            );
+            self::assertSame(
+                $dispatcher,
+                $component->eventDispatcher,
+                'The next request must reattach the dispatcher.',
+            );
+            self::assertFalse(
+                $disabled->enabled,
+                'Application-disabled targets must stay disabled.',
+            );
+            self::assertSame(
+                [],
+                $target->messages,
+                'The next request must start without buffered messages.',
+            );
+
+            $cache->record('get', 'second', 'hit');
+            $target->collect([self::message('second')], true);
+
+            self::assertSame(
+                ['operations' => [['get', 'second', 'hit']]],
+                $target->loadSnapshot($target->tag)?->panels['cache'] ?? null,
+                'Only the second request may contribute data.',
+            );
+            self::assertSame(
+                2,
+                $counter->shutdownCount,
+                'Each request must stop the collector exactly once.',
+            );
+        } finally {
+            $this->cleanupWorker($target);
+        }
+    }
+
+    public function testExportKeepsTheCurrentWorkerSnapshotAndStopsCollectorsOnce(): void
+    {
+        [$target, $cache, $counter, $component] = $this->startWorkerRequest();
+
+        try {
+            $cache->record('get', 'current', 'hit');
+            $target->collect([self::message('current')], true);
+
+            $snapshot = $target->loadSnapshot($target->tag);
+
+            self::assertNotNull(
+                $snapshot,
+                'The successful capture must be readable.',
+            );
+            self::assertSame(
+                202,
+                $snapshot->summary->statusCode,
+                'The synthetic summary must reach storage.',
+            );
+            self::assertSame(
+                ['operations' => [['get', 'current', 'hit']]],
+                $snapshot->panels['cache'] ?? null,
+                'The snapshot must retain the data captured before shutdown.',
+            );
+            self::assertSame(
+                1,
+                $counter->shutdownCount,
+                'The successful cycle must stop each collector once.',
+            );
+            self::assertNull(
+                $cache->capture(),
+                'The successful collector must be inactive.',
+            );
+            self::assertNull(
+                $component->eventDispatcher,
+                'A successful export must detach the dispatcher.',
+            );
+            self::assertSame(
+                [],
+                $target->messages,
+                'The successful capture must release buffered messages.',
+            );
+        } finally {
+            $this->cleanupWorker($target);
+        }
     }
 
     public function testExportKeepsTheRetainedMailOfAStoreWithAnotherDataPath(): void
@@ -1393,6 +1559,41 @@ final class LogTargetTest extends TestCase
         @rmdir($dataPath);
     }
 
+    private function cleanupWorker(LogTarget $target): void
+    {
+        $app = Yii::$app;
+
+        unset(
+            $app
+                ->getLog()
+                ->targets['debug'],
+            $app
+                ->getLog()
+                ->targets['disabled'],
+        );
+
+        $this->cleanupDataPath($target->module);
+    }
+
+    private function failWorkerCapture(LogTarget $target, CacheCollector $cache, RuntimeException $failure): void
+    {
+        $cache->record('get', 'first', 'miss');
+
+        try {
+            $target->collect([self::message('first')], true);
+
+            self::fail(
+                'The summary error must propagate.',
+            );
+        } catch (RuntimeException $error) {
+            self::assertSame(
+                $failure,
+                $error,
+                'The original exception must survive cleanup.',
+            );
+        }
+    }
+
     private static function mailCollectorOf(Module $module): MailCollector
     {
         $collector = $module->getCollectorCoordinator()->collector('mail');
@@ -1426,5 +1627,76 @@ final class LogTargetTest extends TestCase
         @mkdir($module->dataPath, 0o777, true);
 
         return $module;
+    }
+
+    /**
+     * Starts a synthetic request, optionally failing its first summary only.
+     *
+     * @return array{LogTarget, CacheCollector, CustomCollector, CompatibleManager, DispatchingCollector}
+     */
+    private function startWorkerRequest(RuntimeException|null $failure = null): array
+    {
+        $cache = new CacheCollector();
+        $counter = new CustomCollector();
+
+        $counter->collectorId = 'counter';
+
+        $dispatcher = new DispatchingCollector();
+        $component = new CompatibleManager();
+
+        $app = Yii::$app;
+
+        $app->set('example', $component);
+
+        $config = [
+            'collectors' => [
+                $cache,
+                $counter,
+                $dispatcher,
+            ],
+            'dataPath' => sys_get_temp_dir() . '/debug-worker-' . uniqid(),
+            'dispatchers' => ['app.example' => 'example'],
+        ];
+
+        $module = new class ('debug', null, $config) extends Module {
+            protected function coreCollectors(): array
+            {
+                return [];
+            }
+
+            protected function corePanels(): array
+            {
+                return [];
+            }
+        };
+        $target = new class ($module) extends LogTarget {
+            public RuntimeException|null $failure = null;
+
+            protected function collectSummary(): RequestSummary
+            {
+                if ($this->failure !== null) {
+                    $failure = $this->failure;
+
+                    $this->failure = null;
+
+                    throw $failure;
+                }
+
+                return RequestSummary::create($this->tag)->withResponse(202);
+            }
+        };
+
+        $target->failure = $failure;
+
+        $module->bootstrap($app);
+        $app->trigger(Application::EVENT_BEFORE_REQUEST);
+
+        return [
+            $target,
+            $cache,
+            $counter,
+            $component,
+            $dispatcher,
+        ];
     }
 }
