@@ -78,11 +78,7 @@ final class ComponentResolver
         }
 
         // Instantiate the full mapped configuration after validating named targets, preserving configured properties.
-        // TODO: drop the ignore once `yii2-extensions/phpstan` stubs `Yii::createObject()` for the complete action-map
-        // value.
-        $object = Yii::createObject($config); // @phpstan-ignore argument.type
-
-        return is_object($object) ? $object : null;
+        return self::objectOrNull(Yii::createObject($config)); // @phpstan-ignore argument.type
     }
 
     /**
@@ -95,5 +91,13 @@ final class ComponentResolver
     private static function isResolvable(string $class): bool
     {
         return class_exists($class) || Yii::$container->has($class);
+    }
+
+    /**
+     * Yii's container factories can return non-objects despite the createObject() return annotation.
+     */
+    private static function objectOrNull(mixed $value): object|null
+    {
+        return is_object($value) ? $value : null;
     }
 }
