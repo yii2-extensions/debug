@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## 0.3.1 Under development
 
 - chore: update workflow actions to version `2.0.10` and upgrade phpstan dependency to `^0.7`; add new console images.
+- fix: remove redundant permissions declaration from security workflow.
 
 ## 0.3.0 December 14, 2026
 
