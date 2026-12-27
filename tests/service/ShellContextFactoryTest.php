@@ -47,6 +47,7 @@ final class ShellContextFactoryTest extends ActionTestCase
             'A bare page does not show the Configuration panel.',
         );
     }
+
     public function testBareShellNamesNoRuntime(): void
     {
         self::assertNull(
