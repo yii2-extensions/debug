@@ -18,6 +18,7 @@ use Yii;
 use yii\base\{Action, ActionEvent, Application, BootstrapInterface, Event, InvalidConfigException};
 use yii\console\Request as ConsoleRequest;
 use yii\debug\actions\{
+    Action as DebugAction,
     CompareAction,
     DownloadMailAction,
     IdentityAction,
@@ -102,6 +103,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * Adapter-owned alias for the shared Debug Core templates.
      */
     public const string VIEW_PATH_ALIAS = '@yiiDebugViews';
+
     /**
      * Built-in debugger actions that only read captures and therefore answer `GET` and `HEAD` alone.
      *
@@ -117,6 +119,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
         ToolbarDataAction::class,
         ViewAction::class,
     ];
+
     /**
      * Hosts allowed to access this module. Each entry is resolved to an IP at runtime; useful for dynamic DNS.
      *
@@ -231,6 +234,24 @@ class Module extends \yii\base\Module implements BootstrapInterface
      */
     public array $panels = [];
     /**
+     * Names of the environment variables the Runtime panel shows, read with {@see getenv()} on every capture.
+     *
+     * No other variable is captured. The value of a name the capture policy denies is redacted.
+     *
+     * @var list<string>
+     */
+    public array $runtimeEnvironment = [];
+    /**
+     * Providers of facts about the runtime serving the application, shown in the Runtime panel.
+     *
+     * Each entry is a callable object, the class name of one, or its configuration array. It runs without arguments
+     * on every capture and returns the array {@see \PHPForge\Debug\Panel\Runtime\RuntimeReport} describes, so the
+     * provider needs no debugger class. A failing entry is reported in the panel and never fails the request.
+     *
+     * @var array<array-key, mixed>
+     */
+    public array $runtimeFacts = [];
+    /**
      * @var list<string>|null PCRE patterns applied to complete data keys. `null` enables Debug Core defaults when the
      * default exact-key list is active; `[]` explicitly disables pattern matching.
      */
@@ -291,7 +312,12 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * Coordinator responsible for managing data collectors.
      */
     private CollectorCoordinator|null $collectorCoordinator = null;
-
+    /**
+     * Asset bundle configuration of the host while a debugger action runs, or `null`.
+     *
+     * @var array<array-key, mixed>|false|null
+     */
+    private array|false|null $hostBundles = null;
     /**
      * Effective panel catalog resolved from the provider defaults and the configured registration options.
      */
@@ -300,6 +326,22 @@ class Module extends \yii\base\Module implements BootstrapInterface
      * Whether a skipped console command disabled the log target, so the next captured command enables it again.
      */
     private bool $skipDisabledLogTarget = false;
+
+    /**
+     * Returns the settings of the host application once a debugger action ended.
+     *
+     * @param Action $action Action that ran.
+     * @param mixed $result Result of the action.
+     *
+     * @return mixed Processed result.
+     */
+    #[Override]
+    public function afterAction($action, $result): mixed
+    {
+        $this->restoreGlobalSettings();
+
+        return parent::afterAction($action, $result);
+    }
 
     /**
      * Disables the application log targets when {@see $enableDebugLogs} is `false`, applies the access check, and
@@ -357,8 +399,8 @@ class Module extends \yii\base\Module implements BootstrapInterface
         $this->setDebuggerResponseHeaders(Yii::$app->getResponse());
 
         if ($this->checkAccess($action)) {
-            $this->assertReadMethod($action);
             $this->resetGlobalSettings();
+            $this->assertReadMethod($action);
 
             return true;
         }
@@ -473,16 +515,23 @@ class Module extends \yii\base\Module implements BootstrapInterface
             Application::EVENT_BEFORE_ACTION,
             function (ActionEvent $event) use ($app): void {
                 if ($event->action->controller === null && $this->isDebuggerAction($event->action)) {
-                    $moduleAllowsAction = $this->beforeAction($event->action);
-                    $event->isValid = $event->isValid && $moduleAllowsAction;
+                    $event->isValid = $this->allowAction($event->action) && $event->isValid;
 
                     return;
                 }
+
+                // the host renders this action, its error page after a failed debugger action included.
+                $this->restoreGlobalSettings();
 
                 $app
                     ->getView()
                     ->on(View::EVENT_END_BODY, [$this, 'renderToolbar']);
             },
+        );
+
+        $app->on(
+            Application::EVENT_AFTER_REQUEST,
+            $this->restoreGlobalSettings(...),
         );
 
         $errorHandler = $app->errorHandler;
@@ -867,6 +916,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
             'request' => \yii\debug\collectors\RequestCollector::class,
             'router' => \yii\debug\collectors\RouterCollector::class,
             'user' => \yii\debug\collectors\UserCollector::class,
+            'runtime' => \yii\debug\collectors\RuntimeCollector::class,
         ];
     }
 
@@ -875,7 +925,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
      *
      * The primary navigation lists Request, Logs, Events, Profiling, Database, Console, Mail, Queue, User, Dump, and
      * Asset Bundles; a capture lists only the panels it holds data for, so Console appears for console commands
-     * instead of Request. `config` opens the list but is surfaced through the brand bar rather than the panel nav;
+     * instead of Request. `config` and `runtime` are opened from chips of the brand bar instead of the panel nav;
      * `router` only feeds Request.
      *
      * {@see CoreDefinitions::merge()} drops a built-in whose optional package is not installed (`queue` without
@@ -900,6 +950,7 @@ class Module extends \yii\base\Module implements BootstrapInterface
             'user' => \yii\debug\panels\UserPanel::class,
             'dump' => \yii\debug\panels\DumpPanel::class,
             'asset' => \yii\debug\panels\AssetPanel::class,
+            'runtime' => \yii\debug\panels\RuntimePanel::class,
         ];
     }
 
@@ -1025,11 +1076,31 @@ class Module extends \yii\base\Module implements BootstrapInterface
 
     /**
      * Resets application-wide settings the debugger should not inherit from the host application (currently the
-     * asset bundles registry).
+     * asset bundles registry), and keeps them for {@see restoreGlobalSettings()}.
      */
     protected function resetGlobalSettings(): void
     {
+        // Yii dispatches this module twice for one action, through the application and through the module itself.
+        $this->hostBundles ??= Yii::$app->assetManager->bundles;
+
         Yii::$app->assetManager->bundles = [];
+    }
+
+    /**
+     * Returns the settings {@see resetGlobalSettings()} took from the host application.
+     *
+     * Runs when a debugger action ends, before any action of the host, and at the end of the request, so neither an
+     * error page of the host nor the next request of a worker sees the settings of the debugger.
+     */
+    protected function restoreGlobalSettings(): void
+    {
+        if ($this->hostBundles === null) {
+            return;
+        }
+
+        Yii::$app->assetManager->bundles = $this->hostBundles;
+
+        $this->hostBundles = null;
     }
 
     /**
@@ -1043,6 +1114,32 @@ class Module extends \yii\base\Module implements BootstrapInterface
     protected function setDebuggerResponseHeaders(Response $response): void
     {
         DebugResponseHeaders::apply($response);
+    }
+
+    /**
+     * Applies {@see beforeAction()} to a debugger action the application dispatches, answering a rejected method inside
+     * the debugger.
+     *
+     * A denied access stays with the error handler of the application: the debugger shows nothing of itself to a visitor
+     * who may not open it.
+     *
+     * @param Action $action Action about to run.
+     *
+     * @return bool `true` when the action may run; `false` to stop the dispatch.
+     */
+    private function allowAction(Action $action): bool
+    {
+        try {
+            return $this->beforeAction($action);
+        } catch (MethodNotAllowedHttpException $exception) {
+            if (!$action instanceof DebugAction) {
+                throw $exception;
+            }
+
+            Yii::$app->getResponse()->data = $action->renderError($exception);
+
+            return false;
+        }
     }
 
     /**

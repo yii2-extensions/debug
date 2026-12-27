@@ -14,7 +14,7 @@ use yii\debug\exception\Message;
 use yii\debug\Module;
 use yii\debug\panels\DbPanel;
 use yii\debug\tests\provider\ExplainActionProvider;
-use yii\debug\tests\support\TestCase;
+use yii\debug\tests\support\ActionTestCase;
 use yii\web\{AssetManager, ServerErrorHttpException};
 
 /**
@@ -26,7 +26,7 @@ use yii\web\{AssetManager, ServerErrorHttpException};
  */
 #[Group('actions')]
 #[Group('db')]
-final class ExplainActionTest extends TestCase
+final class ExplainActionTest extends ActionTestCase
 {
     public function testDbExplainViewRendersEmptyStateWhenResultsAreEmpty(): void
     {
@@ -100,13 +100,11 @@ final class ExplainActionTest extends TestCase
             ['db' => new DbSnapshot([self::queryRow('SELECT 7', seq: ExplainActionProvider::KNOWN_SEQ)])],
         );
 
-        $action = new ExplainAction('db-explain');
-
-        $action->setModule($module);
+        $_SERVER['HTTP_X_REQUESTED_WITH'] = 'XMLHttpRequest';
 
         self::assertSame(
             '',
-            $action->run($seq, $tag, $dbPanel),
+            $this->runDebugAction(new ExplainAction('db-explain'), $module, ['seq' => $seq, 'tag' => $tag]),
             'Body must stay empty.',
         );
         self::assertSame(
@@ -132,19 +130,16 @@ final class ExplainActionTest extends TestCase
             (new DbSnapshot([self::queryRow('SELECT 7', seq: ExplainActionProvider::KNOWN_SEQ)]))->jsonSerialize(),
         );
 
-        $action = new ExplainAction('db-explain');
-
-        $action->setModule($module);
-
-        self::assertSame(
-            '',
-            $action->run((string) ExplainActionProvider::KNOWN_SEQ, 'tag-missing', $dbPanel),
-            'Body must stay empty.',
+        $html = $this->runDebugAction(
+            new ExplainAction('db-explain'),
+            $module,
+            ['seq' => (string) ExplainActionProvider::KNOWN_SEQ, 'tag' => 'tag-missing'],
         );
-        self::assertSame(
+
+        $this->assertErrorPage(
             404,
-            Yii::$app->getResponse()->getStatusCode(),
-            'Rows left over from an earlier snapshot must not serve an unknown tag.',
+            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-missing'),
+            $html,
         );
     }
 

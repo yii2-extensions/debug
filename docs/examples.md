@@ -160,6 +160,57 @@ under Extensions. Registration alone does not build frontend assets or configure
 preconfigured dispatcher is preserved; register the collector as its listener when the application owns that dispatcher.
 For Inertia and policy-aware redaction, use the [provider configuration](configuration.md#provider-packages).
 
+## Show runtime facts
+
+Create `debug/PoolFacts.php` in the application. The class needs no debugger dependency, so it can also live in a
+package that integrates a server:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace app\debug;
+
+final class PoolFacts
+{
+    public string $region = 'local';
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function __invoke(): array
+    {
+        return [
+            'name' => 'Acme Server',
+            'version' => '1.2.0',
+            'worker' => true,
+            'sections' => [
+                'Limits' => ['Region' => $this->region, 'Maximum requests' => 1000],
+            ],
+            'tables' => [
+                'Worker pool' => [
+                    'columns' => ['PID', 'Status', 'Requests'],
+                    'rows' => [[71, 'ready', 12], [72, 'working', 9]],
+                ],
+            ],
+        ];
+    }
+}
+```
+
+Register it inside the development guard, by class name or with its properties:
+
+```php
+$config['modules']['debug']['runtimeFacts'] = [
+    ['class' => \app\debug\PoolFacts::class, 'region' => 'staging'],
+];
+```
+
+Open a new request in the debugger and select the runtime chip of the header. The Runtime panel shows the name, the two
+sections and any problem with the returned values. The [configuration reference](configuration.md#runtime-panel)
+describes the provider contract, the server integrations and the environment allowlist.
+
 ## Compare two requests
 
 Make two application requests, open `debug/index`, select their History rows and compare them. The comparison shows

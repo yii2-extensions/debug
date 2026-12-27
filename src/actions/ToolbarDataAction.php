@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\actions;
 
+use Override;
 use PHPForge\Debug\View\ViewMessage;
 use Throwable;
 use Yii;
@@ -11,7 +12,7 @@ use yii\debug\exception\Message;
 use yii\debug\{Module, ToolbarDataMapper};
 use yii\debug\panels\ConfigPanel;
 use yii\helpers\Url;
-use yii\web\{NotFoundHttpException, Response};
+use yii\web\{HttpException, NotFoundHttpException, Response};
 
 use function is_string;
 
@@ -20,6 +21,25 @@ use function is_string;
  */
 class ToolbarDataAction extends Action
 {
+    /**
+     * Answers an error as JSON, the format the toolbar reads.
+     *
+     * @param HttpException $exception Error raised by the parameters or the method of the request.
+     *
+     * @return array{error: string} Error envelope.
+     */
+    #[Override]
+    public function renderError(HttpException $exception): array
+    {
+        $response = Yii::$app->getResponse();
+
+        $response->format = Response::FORMAT_JSON;
+
+        $response->setStatusCodeByException($exception);
+
+        return ['error' => $exception->getMessage()];
+    }
+
     /**
      * Runs the action.
      *

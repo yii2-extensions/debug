@@ -105,6 +105,7 @@ final class ModuleDefaultsTest extends ModuleTestCase
                 'request',
                 'router',
                 'user',
+                'runtime',
             ],
             array_keys($coreCollectors),
             'Core collector map must retain every adapter.',
@@ -139,9 +140,10 @@ final class ModuleDefaultsTest extends ModuleTestCase
                 'user',
                 'dump',
                 'asset',
+                'runtime',
             ],
             array_keys($corePanels),
-            'Order: request flow, Console, Mail and Queue after Database.',
+            'Order: request flow, Console, Mail and Queue after Database, Runtime last.',
         );
     }
 

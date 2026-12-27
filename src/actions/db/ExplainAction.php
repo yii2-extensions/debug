@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace yii\debug\actions\db;
 
+use Override;
 use PHPForge\Debug\Panel\Db\{DbExplainSupport, DbMessage, QueryRow};
 use Yii;
 use yii\db\Exception as DbException;
 use yii\debug\actions\Action;
+use yii\debug\exception\Message;
 use yii\debug\panels\DbPanel;
-use yii\web\NotFoundHttpException;
+use yii\web\{BadRequestHttpException, HttpException, NotFoundHttpException};
 
 use function ctype_digit;
 use function is_string;
@@ -19,8 +21,8 @@ use function is_string;
  *
  * Maps to the `db-explain` route registered by {@see DbPanel::init()}; consumes `tag` (request snapshot) and `seq` (the
  * captured row's own sequence number) to locate the SQL statement and execute the driver-appropriate EXPLAIN command.
- * Malformed input answers `400` and an unknown tag or sequence answers `404`, both with an empty body, so the inline
- * AJAX workflow never renders an exception page inside the grid.
+ * Malformed input answers `400` and an unknown tag or sequence answers `404`. An AJAX request gets both with an empty body,
+ * so the inline workflow never renders an error page inside the grid.
  *
  * SQLite uses `EXPLAIN QUERY PLAN`; MySQL and PostgreSQL use plain `EXPLAIN`. Statements that produce no useful plan
  * and database rejections are handled as successful diagnostic responses so the captured query and the escaped reason
@@ -28,6 +30,24 @@ use function is_string;
  */
 class ExplainAction extends Action
 {
+    /**
+     * Answers an AJAX request with the status alone, because the grid shows its own notice in place of the plan.
+     *
+     * @param HttpException $exception Error raised by the parameters or the data of the request.
+     *
+     * @return mixed `''` for an AJAX request, or the rendered error page.
+     */
+    #[Override]
+    public function renderError(HttpException $exception): mixed
+    {
+        if (!Yii::$app->getRequest()->getIsAjax()) {
+            return parent::renderError($exception);
+        }
+
+        Yii::$app->getResponse()->setStatusCodeByException($exception);
+
+        return '';
+    }
     /**
      * Runs the action.
      *
@@ -37,24 +57,27 @@ class ExplainAction extends Action
      * @param DbPanel $panel Panel instance resolved from the debug module's service locator by the standalone-action
      * binder.
      *
-     * @return string Rendered view with the EXPLAIN results, or `''` for the `400` and `404` responses.
+     * @throws BadRequestHttpException when the sequence number or the tag is malformed.
+     * @throws NotFoundHttpException when the capture or the query does not exist.
+     *
+     * @return string Rendered view with the EXPLAIN results.
      */
     public function run(mixed $seq, mixed $tag, DbPanel $panel): string
     {
         if (!is_string($tag) || $tag === '' || !is_string($seq) || !ctype_digit($seq)) {
-            return $this->respondEmpty(400);
+            throw new BadRequestHttpException(
+                Message::QUERY_PARAMETERS_INVALID->getMessage(),
+            );
         }
 
-        try {
-            $this->loadData($tag);
-        } catch (NotFoundHttpException) {
-            return $this->respondEmpty(404);
-        }
+        $this->loadData($tag);
 
         $row = QueryRow::findBySequence($panel->getRows(), $seq);
 
         if ($row === null) {
-            return $this->respondEmpty(404);
+            throw new NotFoundHttpException(
+                Message::QUERY_NOT_FOUND->getMessage(),
+            );
         }
 
         [$error, $results] = $this->explain($panel, $row);
@@ -92,19 +115,5 @@ class ExplainAction extends Action
         } catch (DbException $exception) {
             return [$exception->getMessage(), []];
         }
-    }
-
-    /**
-     * Answers with the given status code and an empty body.
-     *
-     * @param int $statusCode HTTP status code to send.
-     *
-     * @return string Empty body, with the status code already set on the response.
-     */
-    private function respondEmpty(int $statusCode): string
-    {
-        Yii::$app->getResponse()->setStatusCode($statusCode);
-
-        return '';
     }
 }

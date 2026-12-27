@@ -468,12 +468,28 @@ final class DbCollectorTest extends TestCase
         );
     }
 
+    public function testInstrumentCountsReturnedRowsForADriverThatReportsThem(): void
+    {
+        $pdo = $this->createMock(PDO::class);
+
+        $pdo->expects(self::once())
+            ->method('setAttribute')
+            ->with(PDO::ATTR_STATEMENT_CLASS, [DebugPdoStatement::class, [true]])
+            ->willReturn(true);
+
+        $db = new Connection(['driverName' => 'mysql', 'enableProfiling' => true, 'pdo' => $pdo]);
+
+        $this->mockWebApplication(['components' => ['db' => $db]]);
+
+        (new DbCollector())->instrument();
+    }
+
     public function testInstrumentInstallsTheStatementHookOnlyOnce(): void
     {
         $pdo = $this->createMock(PDO::class);
         $pdo->expects(self::once())
             ->method('setAttribute')
-            ->with(PDO::ATTR_STATEMENT_CLASS, [DebugPdoStatement::class, []])
+            ->with(PDO::ATTR_STATEMENT_CLASS, [DebugPdoStatement::class, [false]])
             ->willReturn(true);
 
         $db = $this->makeSqliteConnection();
@@ -520,7 +536,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertNotSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $late->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'Shutdown must leave no duplicate listener behind.',
         );
@@ -574,7 +590,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $db->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'Bootstrap must install the statement class ahead of the panels.',
         );
@@ -604,7 +620,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertNotSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $late->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'A connection opened afterwards must keep the default statement class.',
         );
@@ -627,7 +643,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $db->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'PDO statement class must be set on connection opening after startup.',
         );
@@ -652,7 +668,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $db->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'PDO statement class must be set on a pre-opened connection.',
         );
@@ -694,7 +710,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $other->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'A connection built from configuration and already open must be instrumented.',
         );
@@ -753,7 +769,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertNotSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $late->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'A missing connection must leave every connection uninstrumented.',
         );
@@ -794,7 +810,7 @@ final class DbCollectorTest extends TestCase
             'PDO must be open.',
         );
         self::assertSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $late->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'The hook must be reinstalled.',
         );
@@ -868,7 +884,7 @@ final class DbCollectorTest extends TestCase
         $late->open();
 
         self::assertNotSame(
-            [DebugPdoStatement::class, []],
+            [DebugPdoStatement::class, [false]],
             $late->pdo?->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'Connection opened afterwards must not be hooked.',
         );

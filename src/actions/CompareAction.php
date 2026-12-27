@@ -6,7 +6,7 @@ namespace yii\debug\actions;
 
 use PHPForge\Debug\Storage\DebugSnapshot;
 use PHPForge\Debug\View\ViewMessage;
-use yii\debug\exception\Message;
+use yii\debug\exception\CaptureNotFoundHttpException;
 use yii\debug\widgets\history\HistoryComparison;
 use yii\web\NotFoundHttpException;
 
@@ -48,8 +48,8 @@ final class CompareAction extends Action
         $baseline ??= $tags[1] ?? '';
 
         if (!isset($manifest[$baseline], $manifest[$target])) {
-            throw new NotFoundHttpException(
-                Message::DEBUG_DATA_NOT_FOUND->getMessage(isset($manifest[$baseline]) ? $target : $baseline),
+            throw new CaptureNotFoundHttpException(
+                isset($manifest[$baseline]) ? $target : $baseline,
             );
         }
 
@@ -57,10 +57,8 @@ final class CompareAction extends Action
         $targetSnapshot = $this->getLogTarget()->loadSnapshot($target);
 
         if (!$baselineSnapshot instanceof DebugSnapshot || !$targetSnapshot instanceof DebugSnapshot) {
-            throw new NotFoundHttpException(
-                Message::DEBUG_DATA_NOT_FOUND->getMessage(
-                    !($baselineSnapshot instanceof DebugSnapshot) ? $baseline : $target,
-                ),
+            throw new CaptureNotFoundHttpException(
+                $baselineSnapshot instanceof DebugSnapshot ? $target : $baseline,
             );
         }
 

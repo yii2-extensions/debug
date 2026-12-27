@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace yii\debug\collectors;
 
-use PHPForge\Debug\Helper\Coerce;
 use PHPForge\Debug\Panel\Profile\ProfilingSnapshot;
 use yii\log\Logger;
 
@@ -39,11 +38,9 @@ class ProfilingCollector extends Collector
 
         $messages = $this->getLogMessages(Logger::LEVEL_PROFILE);
 
-        $requestStart = Coerce::floatOrNull($_SERVER['REQUEST_TIME_FLOAT'] ?? null) ?? microtime(true);
-
         return ProfilingSnapshot::capture(
             memory_get_peak_usage(),
-            microtime(true) - $requestStart,
+            microtime(true) - $this->getLogTarget()->getRequestStart(),
             $messages,
         );
     }

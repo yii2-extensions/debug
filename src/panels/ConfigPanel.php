@@ -133,6 +133,17 @@ class ConfigPanel extends Panel
     }
 
     /**
+     * Keeps the panel out of the side menu, because the Config chip of the page header opens it.
+     *
+     * @return bool Always `false`.
+     */
+    #[Override]
+    public function isInSidebar(): bool
+    {
+        return false;
+    }
+
+    /**
      * Suppresses the per-panel toolbar item: the configuration data is already surfaced through the Yii brand chip
      * (links to this panel) and the dedicated PHP chip (links to `php-info`).
      *

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\tests\support;
 
+use UIAwesome\Html\Helper\Encode;
 use Yii;
 use yii\db\Connection;
 use yii\debug\actions\Action as DebugAction;
@@ -18,6 +19,44 @@ use function unlink;
  */
 abstract class ActionTestCase extends TestCase
 {
+    /**
+     * Asserts that the action answered an error with a page of the debugger.
+     *
+     * @phpstan-assert string $html
+     */
+    protected function assertErrorPage(int $status, string $message, mixed $html): void
+    {
+        self::assertIsString(
+            $html,
+            'The error must be rendered.',
+        );
+        self::assertSame(
+            $status,
+            Yii::$app->getResponse()->getStatusCode(),
+            'The status must classify the error.',
+        );
+        self::assertStringContainsString(
+            '<div class="yii-debug-empty-state">',
+            $html,
+            'The notice must use the shared card.',
+        );
+        self::assertStringContainsString(
+            Encode::content($message),
+            $html,
+            'The page must say what failed.',
+        );
+        self::assertStringContainsString(
+            '<aside class="yii-debug-sidebar">',
+            $html,
+            'The page must keep the menu of the debugger.',
+        );
+        self::assertStringContainsString(
+            'Open History',
+            $html,
+            'The page must lead back to History.',
+        );
+    }
+
     protected function bootDebugModule(bool $collectorless = false): Module
     {
         $this->mockWebApplication(
@@ -45,6 +84,9 @@ abstract class ActionTestCase extends TestCase
         : new Module('debug');
 
         $module->allowedIPs = ['*'];
+
+        // a subclass would look for the layout next to its own file.
+        $module->setLayoutPath(dirname(__DIR__, 2) . '/src/views/layouts');
 
         Yii::$app->setModule(
             'debug',

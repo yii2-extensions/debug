@@ -37,7 +37,13 @@ class MailPanel extends Panel
     #[Override]
     public function getDetail(): string
     {
-        $view = (new MailPresenter())->present($this->snapshot?->jsonSerialize() ?? ['entries' => []]);
+        $presenter = new MailPresenter(
+            fn(string $file): string => Url::toRoute(
+                ["/{$this->module?->getUniqueId()}/download-mail", 'file' => $file],
+            ),
+        );
+
+        $view = $presenter->present($this->snapshot?->jsonSerialize() ?? ['entries' => []]);
 
         return PanelRenderer::render($this->getName(), $view);
     }

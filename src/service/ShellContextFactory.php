@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace yii\debug\service;
 
-use PHPForge\Debug\Helper\{Format, Icon};
+use PHPForge\Debug\Helper\{Format, Icon, Vocabulary};
+use PHPForge\Debug\Panel\Runtime\RuntimeSnapshot;
 use PHPForge\Debug\Storage\RequestSummary;
 use PHPForge\Debug\View\Sidebar\SidebarView;
 use Yii;
+use yii\debug\actions\PhpInfoAction;
+use yii\debug\collectors\RuntimeCollector;
 use yii\debug\Module;
-use yii\debug\panels\ConfigPanel;
+use yii\debug\panels\{ConfigPanel, RuntimePanel};
 use yii\debug\widgets\shell\ShellContext;
 use yii\helpers\Url;
 
@@ -57,7 +60,8 @@ class ShellContextFactory
      * Returns the shell of an index, view, or standalone page.
      *
      * The brand bar reads the Yii and PHP versions the Configuration panel captured, falling back to the running ones,
-     * and links the Configuration chip to the focused capture, or to the newest one when no capture is focused.
+     * names the runtime of the same capture and links its Runtime panel, links the PHP version to the PHP
+     * configuration page, and links the Configuration chip to the focused capture, or to the newest one when no capture is focused.
      *
      * @param string $mode One of the {@see ShellContext} mode constants.
      * @param string $theme Resolved light/dark theme.
@@ -81,6 +85,8 @@ class ShellContextFactory
         $yiiVersion = $configPanel instanceof ConfigPanel ? $configPanel->getYiiVersion() : null;
         $phpVersion = $configPanel instanceof ConfigPanel ? $configPanel->getPhpVersion() : null;
 
+        $runtimePanel = $this->capturedRuntimePanel();
+
         $configTag = $activeTag ?? array_key_first($manifest);
         $peakMemory = $summary?->peakMemory;
 
@@ -99,7 +105,28 @@ class ShellContextFactory
                 ? null
                 : Url::to(Module::route('view', ['panel' => 'config', 'tag' => $configTag])),
             sidebar: $sidebar,
+            runtime: $runtimePanel?->getRuntime() ?? self::uncapturedRuntime($manifest[$configTag ?? ''] ?? null),
+            runtimeUrl: $runtimePanel?->getUrl(),
+            // only the panel an action is rendering has a render context.
+            runtimeActive: $runtimePanel?->getRenderContext() !== null,
+            configActive: $configPanel instanceof ConfigPanel && $configPanel->getRenderContext() !== null,
+            phpInfoUrl: Url::to(Module::route('php-info')),
+            phpInfoActive: Yii::$app->requestedAction instanceof PhpInfoAction,
         );
+    }
+
+    /**
+     * Returns the Runtime panel when the loaded capture has something to show in it: its data, or its failure.
+     *
+     * @return RuntimePanel|null Panel to open from the header, or `null` when it would be empty.
+     */
+    private function capturedRuntimePanel(): RuntimePanel|null
+    {
+        $panel = $this->module->panels['runtime'] ?? null;
+
+        return $panel instanceof RuntimePanel && ($panel->getRuntime() !== null || $panel->hasError())
+            ? $panel
+            : null;
     }
 
     /**
@@ -112,5 +139,19 @@ class ShellContextFactory
     private static function themeAttributes(string $theme): array
     {
         return ['lang' => 'en', 'data-yii-debug-theme' => $theme];
+    }
+
+    /**
+     * Names the runtime of a capture that holds no runtime data.
+     *
+     * @param RequestSummary|null $summary Summary of the loaded capture, or `null` when none was stored.
+     *
+     * @return RuntimeSnapshot PHP CLI for a console command, else the runtime of this process.
+     */
+    private static function uncapturedRuntime(RequestSummary|null $summary): RuntimeSnapshot
+    {
+        return $summary?->method === Vocabulary::CONSOLE_METHOD
+            ? RuntimeSnapshot::capture(['php' => ['sapi' => 'cli']])
+            : RuntimeCollector::running();
     }
 }

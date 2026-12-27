@@ -90,8 +90,8 @@ class UserCollector extends Collector
     /**
      * Returns the identity attributes as a string-keyed map suitable for {@see \yii\widgets\DetailView::$model}.
      *
-     * Reads {@see Model::getAttributes()} when the identity is a {@see Model}; otherwise keeps only
-     * public object properties.
+     * Reads {@see Model::getAttributes()} when the identity is a {@see Model}; otherwise keeps only public object
+     * properties, preceded by the ID, so an identity without any is not taken for a guest.
      *
      * @param IdentityInterface $identity Active identity object.
      *
@@ -103,7 +103,10 @@ class UserCollector extends Collector
             return self::normalizeStringKeyArray($identity->getAttributes());
         }
 
-        return self::normalizeStringKeyArray(self::publicProperties($identity));
+        return self::normalizeStringKeyArray([
+            'id' => $identity->getId(),
+            ...self::publicProperties($identity),
+        ]);
     }
 
     /**

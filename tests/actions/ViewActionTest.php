@@ -20,7 +20,6 @@ use yii\debug\Panel;
 use yii\debug\panels\RequestSummaryAwarePanelInterface;
 use yii\debug\tests\support\ActionTestCase;
 use yii\debug\widgets\shell\ShellContext;
-use yii\web\NotFoundHttpException;
 
 /**
  * Unit tests for {@see ViewAction} covering capture selection when the tag is `null`, explicit panel rendering and
@@ -217,7 +216,7 @@ final class ViewActionTest extends ActionTestCase
         );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenManifestIsEmptyForView(): void
+    public function testShowsErrorPageWhenManifestIsEmptyForView(): void
     {
         $module = $this->bootDebugModule();
 
@@ -226,14 +225,15 @@ final class ViewActionTest extends ActionTestCase
         $action->setModule($module);
 
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::DEBUG_DATA_EMPTY->getMessage(),
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new ViewAction('view'),
             $module,
+        );
+
+        $this->assertErrorPage(
+            404,
+            Message::DEBUG_DATA_EMPTY->getMessage(),
+            $html,
         );
     }
 }

@@ -12,7 +12,7 @@ use PHPForge\Vite\Debug\VitePanel;
 use PHPUnit\Framework\Attributes\{DataProviderExternal, Group};
 use Xepozz\InternalMocker\MockerState;
 use yii\debug\Module;
-use yii\debug\panels\{ConfigPanel, MailPanel, ProviderPanel, QueuePanel, RequestPanel, RouterPanel};
+use yii\debug\panels\{ConfigPanel, MailPanel, ProviderPanel, QueuePanel, RequestPanel, RouterPanel, RuntimePanel};
 use yii\debug\tests\provider\UrlPathProvider;
 use yii\debug\tests\support\TestCase;
 use yii\debug\widgets\sidebar\SidebarDataNormalizer;
@@ -866,7 +866,7 @@ final class SidebarDataNormalizerTest extends TestCase
         );
     }
 
-    public function testFromViewSkipsConfigPanelInNavItems(): void
+    public function testFromViewSkipsPanelsThatTheHeaderOpens(): void
     {
         $this->mockWebApplication();
 
@@ -882,8 +882,14 @@ final class SidebarDataNormalizerTest extends TestCase
 
         $config->module = $this->debugModule();
 
+        $runtime = new RuntimePanel();
+
+        $runtime->id = 'runtime';
+
+        $runtime->module = $this->debugModule();
+
         $view = SidebarDataNormalizer::fromView(
-            ['config' => $config, 'request' => $request],
+            ['config' => $config, 'runtime' => $runtime, 'request' => $request],
             ['tag-1' => $this->requestSummary()],
             $request,
             'tag-1',
@@ -896,15 +902,10 @@ final class SidebarDataNormalizerTest extends TestCase
             $ids[] = $item->label;
         }
 
-        self::assertNotContains(
-            'Configuration',
+        self::assertSame(
+            ['History', 'Request'],
             $ids,
-            'Config panel must be skipped in the sidebar nav.',
-        );
-        self::assertContains(
-            'Request',
-            $ids,
-            'Panels after Configuration must remain available.',
+            'Only the panels without a header chip may be listed.',
         );
     }
 

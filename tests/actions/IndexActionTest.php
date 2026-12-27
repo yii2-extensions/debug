@@ -12,7 +12,6 @@ use yii\debug\actions\IndexAction;
 use yii\debug\exception\Message;
 use yii\debug\tests\support\ActionTestCase;
 use yii\debug\widgets\shell\ShellContext;
-use yii\web\BadRequestHttpException;
 
 use function array_key_first;
 
@@ -362,7 +361,7 @@ final class IndexActionTest extends ActionTestCase
      */
     #[TestWith([['tag' => ['x']]])]
     #[TestWith([['console' => ['1']]])]
-    public function testThrowBadRequestHttpExceptionForANonScalarFilterValue(array $filters): void
+    public function testShowsErrorPageForANonScalarFilterValue(array $filters): void
     {
         $module = $this->bootDebugModule();
 
@@ -370,11 +369,12 @@ final class IndexActionTest extends ActionTestCase
 
         $_GET['Debug'] = $filters;
 
-        $this->expectException(BadRequestHttpException::class);
-        $this->expectExceptionMessage(
-            Message::HISTORY_FILTER_INVALID->getMessage((string) array_key_first($filters)),
-        );
+        $html = $this->runDebugAction(new IndexAction('index'), $module);
 
-        $this->runDebugAction(new IndexAction('index'), $module);
+        $this->assertErrorPage(
+            400,
+            Message::HISTORY_FILTER_INVALID->getMessage((string) array_key_first($filters)),
+            $html,
+        );
     }
 }

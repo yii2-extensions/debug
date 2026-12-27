@@ -142,8 +142,8 @@ final class SidebarDataNormalizer
     }
 
     /**
-     * Builds the panel-list nav entries. History always comes first; the `config` panel is intentionally skipped so the
-     * brand bar keeps the only Config CTA. Both the primary list and the Extensions group keep the display order the
+     * Builds the panel-list nav entries. History always comes first; a panel that the brand bar opens is skipped, as
+     * {@see Panel::isInSidebar()} tells. Both the primary list and the Extensions group keep the display order the
      * module resolved through the shared registration policy.
      *
      * @param array<string, Panel> $panels Registered panels keyed by ID, in display order.
@@ -183,7 +183,7 @@ final class SidebarDataNormalizer
         $extensionItems = [];
 
         foreach ($panels as $id => $panel) {
-            if ($id === 'config' || !$panel->isVisible()) {
+            if (!$panel->isInSidebar() || !$panel->isVisible()) {
                 continue;
             }
 

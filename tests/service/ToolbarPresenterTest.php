@@ -12,6 +12,7 @@ use yii\debug\exception\Message;
 use yii\debug\{LogTarget, Module, ToolbarRenderer};
 use yii\debug\service\ToolbarPresenter;
 use yii\debug\tests\support\ModuleTestCase;
+use yii\debug\tests\support\stub\request\{BridgeRequest, ServerRequest};
 use yii\helpers\Url;
 use yii\web\{AssetManager, ErrorHandlerRenderEvent, View};
 
@@ -244,6 +245,45 @@ final class ToolbarPresenterTest extends ModuleTestCase
         $presenter->html();
     }
 
+    public function testWriteDebugHeadersMeasuresFromTheBoundRequestInsteadOfAStaleServerVariable(): void
+    {
+        $this->mockWebApplication(
+            [
+                'components' => [
+                    'request' => [
+                        'class' => BridgeRequest::class,
+                        'psr7Request' => new ServerRequest(serverParams: ['REQUEST_TIME_FLOAT' => 1000.0]),
+                    ],
+                ],
+            ],
+        );
+
+        $module = $this->bootstrappedModule();
+
+        $_SERVER['REQUEST_TIME_FLOAT'] = 700.0;
+
+        self::assertSame(
+            '500.000',
+            $this->durationAt($module, 1000.5),
+            'The start of the worker must not count as request time.',
+        );
+    }
+
+    public function testWriteDebugHeadersMeasuresFromTheCaptureWhenTheRequestStartIsUnusable(): void
+    {
+        $module = $this->bootstrappedModule();
+
+        $this->setInaccessibleProperty($this->logTarget($module), 'captureStart', 1000.25);
+
+        $_SERVER['REQUEST_TIME_FLOAT'] = 'not-a-timestamp';
+
+        self::assertSame(
+            '250.000',
+            $this->durationAt($module, 1000.5),
+            'The duration must start when the debugger began capturing.',
+        );
+    }
+
     public function testWriteDebugHeadersSetsTheTagDurationAndFullViewLink(): void
     {
         $module = $this->bootstrappedModule();
@@ -280,31 +320,6 @@ final class ToolbarPresenterTest extends ModuleTestCase
         );
     }
 
-    public function testWriteDebugHeadersUsesTheCurrentTimeWhenTheRequestStartIsUnusable(): void
-    {
-        $module = $this->bootstrappedModule();
-
-        $_SERVER['REQUEST_TIME_FLOAT'] = 'not-a-timestamp';
-
-        MockerState::addCondition(
-            'yii\\debug\\service',
-            'microtime',
-            [true],
-            1000.5,
-            true,
-        );
-
-        $response = Yii::$app->getResponse();
-
-        (new ToolbarPresenter($module))->writeDebugHeaders($response);
-
-        self::assertSame(
-            '0.000',
-            $response->getHeaders()->get('X-Debug-Duration'),
-            'Unusable request start must fall back to the current time.',
-        );
-    }
-
     /**
      * Builds a bootstrapped debug module with a silenced logger.
      */
@@ -319,6 +334,26 @@ final class ToolbarPresenterTest extends ModuleTestCase
         $this->silenceLogger();
 
         return $module;
+    }
+
+    /**
+     * Returns the duration header written when the clock shows the given time.
+     */
+    private function durationAt(Module $module, float $now): mixed
+    {
+        MockerState::addCondition(
+            'yii\\debug\\service',
+            'microtime',
+            [true],
+            $now,
+            true,
+        );
+
+        $response = Yii::$app->getResponse();
+
+        (new ToolbarPresenter($module))->writeDebugHeaders($response);
+
+        return $response->getHeaders()->get('X-Debug-Duration');
     }
 
     /**

@@ -30,22 +30,24 @@ class DebugPdoStatement extends PDOStatement
     public static bool $recording = true;
     /**
      * @var list<int|null> Row count per executed statement, appended in execution order; `null` marks a statement whose
-     * execution threw, so later statements keep their sequence position.
+     * execution threw or whose rows the driver does not count, so later statements keep their sequence position.
      */
     public static array $rowCounts = [];
 
     /**
      * Visibility is `protected` because {@see PDO::ATTR_STATEMENT_CLASS} requires it; callers must not instantiate the
      * class outside of the PDO factory.
+     *
+     * @param bool $countsReturnedRows Whether the driver reports how many rows a statement returns.
      */
-    protected function __construct() {}
+    protected function __construct(private readonly bool $countsReturnedRows = true) {}
 
     /**
      * Executes the prepared statement and, while {@see self::$recording} is on, records its row count in
      * {@see self::$rowCounts}.
      *
      * A statement that throws still occupies a slot, holding `null`, because the Database panel aligns the list with
-     * the trailing captured timings: skipping the failed statement would shift every later row count onto the wrong
+     * the trailing captured timings, and so does one whose returned rows the driver does not count: skipping the failed statement would shift every later row count onto the wrong
      * query.
      *
      * @param array<int|string, mixed>|null $params Values bound to the statement placeholders, if any.
@@ -68,7 +70,7 @@ class DebugPdoStatement extends PDOStatement
             throw $exception;
         }
 
-        self::$rowCounts[] = $this->rowCount();
+        self::$rowCounts[] = $this->countsReturnedRows || $this->columnCount() === 0 ? $this->rowCount() : null;
 
         return $result;
     }

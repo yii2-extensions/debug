@@ -14,7 +14,8 @@ use ReflectionMethod;
 use RuntimeException;
 use Yii;
 use yii\base\{Application, Exception, InvalidConfigException};
-use yii\debug\collectors\MailCollector;
+use yii\db\Connection;
+use yii\debug\collectors\{LogCollector, MailCollector};
 use yii\debug\{LogTarget, Module, Panel};
 use yii\debug\panels\{ConfigPanel, JsonPanel, LogPanel};
 use PHPForge\Debug\Panel\Console\ConsoleColumn;
@@ -23,9 +24,12 @@ use yii\debug\tests\support\stub\cache\CacheCollector;
 use yii\debug\tests\support\stub\CustomCollector;
 use yii\debug\tests\support\stub\dispatcher\DispatchingCollector;
 use yii\debug\tests\support\stub\inertia\CompatibleManager;
+use yii\debug\tests\support\stub\request\{BridgeRequest, ServerRequest};
 use yii\debug\tests\support\TestCase;
 use yii\log\Logger;
+use yii\symfonymailer\Mailer;
 
+use function count;
 use function file_get_contents;
 use function file_put_contents;
 use function glob;
@@ -101,6 +105,53 @@ final class LogTargetTest extends TestCase
         }
     }
 
+    public function testBeginRequestMeasuresABoundRequestWithoutTimeFromItsCapture(): void
+    {
+        $module = $this->bootstrapBoundRequest([]);
+
+        $before = microtime(true);
+
+        $module->getLogTarget()->beginRequest();
+
+        self::assertGreaterThanOrEqual(
+            $before,
+            $module->getLogTarget()->getRequestStart(),
+            'The start must be the capture of this request, not the creation of the log target.',
+        );
+        self::assertLessThanOrEqual(
+            microtime(true),
+            $module->getLogTarget()->getRequestStart(),
+            'The start must not follow the capture.',
+        );
+    }
+
+    public function testBeginRequestMeasuresARepeatedRunFromItsCapture(): void
+    {
+        $processStart = microtime(true) - 300.0;
+
+        $_SERVER['REQUEST_TIME_FLOAT'] = $processStart;
+
+        $target = new LogTarget(new Module('debug'));
+
+        $target->beginRequest();
+
+        self::assertSame(
+            $processStart,
+            $target->getRequestStart(),
+            'The first run starts with the process.',
+        );
+
+        $before = microtime(true);
+
+        $target->beginRequest();
+
+        self::assertGreaterThanOrEqual(
+            $before,
+            $target->getRequestStart(),
+            'A later run of the same application must not start with the process.',
+        );
+    }
+
     public function testCollectAppendsMessagesAcrossBatches(): void
     {
         $target = new LogTarget(new Module('debug'));
@@ -131,6 +182,250 @@ final class LogTargetTest extends TestCase
             [$first, $second],
             $target->messages,
             'String-keyed batches must append by value without key collisions.',
+        );
+    }
+
+    public function testCollectCompletesTheCaptureWithMessagesOfALaterFinalFlush(): void
+    {
+        $db = $this->makeSqliteApplication();
+
+        $module = $this->bootstrapIsolatedModule();
+
+        $target = $module->getLogTarget();
+
+        Yii::$app->trigger(Application::EVENT_BEFORE_REQUEST);
+        Yii::$app->mailer->compose()
+            ->setFrom('app@example.com')
+            ->setTo('ada@example.com')
+            ->setSubject('First')
+            ->setTextBody('text')
+            ->send();
+
+        $db->createCommand("SELECT 'first'")->queryScalar();
+
+        Yii::getLogger()->flush(true);
+
+        $first = $target->loadSnapshot($target->tag);
+
+        // the session of the application writes its row in a shutdown function, after the error handler flushed.
+        $db->createCommand("SELECT 'late'")->queryScalar();
+
+        Yii::debug('late dump');
+        Yii::getLogger()->flush(true);
+
+        $completed = $target->loadSnapshot($target->tag);
+
+        self::assertNotNull(
+            $first,
+            'The first final flush must write the capture.',
+        );
+        self::assertNotNull(
+            $completed,
+            'The completed capture must stay readable.',
+        );
+        self::assertSame(
+            [1, 2],
+            [$first->summary->sqlCount, $completed->summary->sqlCount],
+            'The summary must count the queries of both flushes.',
+        );
+        self::assertSame(
+            [
+                "SELECT 'first'",
+                "SELECT 'late'",
+            ],
+            array_column(self::entries($completed, 'db'), 'query'),
+            'Database must list the queries of both flushes.',
+        );
+        self::assertGreaterThan(
+            count(self::entries($first, 'log')),
+            count(self::entries($completed, 'log')),
+            'Logs must keep the earlier messages and add the later ones.',
+        );
+        self::assertCount(
+            count(self::entries($first, 'profiling')) + 1,
+            self::entries($completed, 'profiling'),
+            'Profiling must list the spans of both flushes.',
+        );
+        self::assertCount(
+            1,
+            self::entries($completed, 'dump'),
+            'Dump must list a value dumped after the first flush.',
+        );
+        self::assertGreaterThan(
+            $first->summary->processingTime,
+            $completed->summary->processingTime,
+            'The duration must reach the last flush.',
+        );
+        self::assertSame(
+            [
+                $first->panels['mail'] ?? null,
+                $first->panels['event'] ?? null,
+                $first->summary->mailFiles,
+                $first->summary->time,
+            ],
+            [
+                $completed->panels['mail'] ?? null,
+                $completed->panels['event'] ?? null,
+                $completed->summary->mailFiles,
+                $completed->summary->time,
+            ],
+            'Panels that do not read the log must keep what the first flush captured.',
+        );
+        self::assertCount(
+            1,
+            $completed->summary->mailFiles,
+            'The sent message must stay referenced.',
+        );
+    }
+
+    public function testCollectIgnoresALaterFinalFlushWithoutMessages(): void
+    {
+        [$target, $cache, $counter] = $this->startWorkerRequest();
+
+        try {
+            $cache->record('get', 'current', 'hit');
+            $target->collect([self::message('current')], true);
+
+            $snapshot = $target->loadSnapshot($target->tag);
+
+            $target->collect([], true);
+
+            self::assertEquals(
+                $snapshot,
+                $target->loadSnapshot($target->tag),
+                'The capture must keep the data of the request.',
+            );
+            self::assertSame(
+                1,
+                $counter->shutdownCount,
+                'The collectors must not run again.',
+            );
+        } finally {
+            $this->cleanupWorker($target);
+        }
+    }
+
+    public function testCollectIgnoresWhatAWorkerLogsAfterTheRequestWasFinalized(): void
+    {
+        $module = $this->bootstrapBoundRequest([], sys_get_temp_dir() . '/debug-bound-' . uniqid());
+
+        $target = $module->getLogTarget();
+
+        Yii::$app->trigger(Application::EVENT_BEFORE_REQUEST);
+
+        $target->collect([self::message('request')], true);
+
+        $snapshot = $target->loadSnapshot($target->tag);
+
+        self::assertNotNull(
+            $snapshot,
+            'The finalization must write the capture.',
+        );
+
+        $target->collect([self::message('worker')], true);
+
+        self::assertEquals(
+            $snapshot,
+            $target->loadSnapshot($target->tag),
+            'The capture must hold the request only.',
+        );
+        self::assertSame(
+            [
+                [],
+                [],
+                null,
+            ],
+            [
+                $target->messages,
+                $this->getInaccessibleProperty($target, 'capturedMessages'),
+                $this->getInaccessibleProperty($target, 'captured'),
+            ],
+            'Nothing may stay in the memory of the worker.',
+        );
+
+        Yii::$app->trigger(Application::EVENT_BEFORE_REQUEST);
+
+        $target->collect([self::message('next')], true);
+
+        self::assertNotNull(
+            $target->loadSnapshot($target->tag),
+            'The next request must be captured.',
+        );
+    }
+
+    public function testCollectKeepsTheMailFilesOfTheWrittenCaptureWhenItsCompletionFails(): void
+    {
+        $this->makeSqliteApplication();
+
+        $module = $this->bootstrapIsolatedModule();
+
+        $target = $module->getLogTarget();
+
+        Yii::$app->trigger(Application::EVENT_BEFORE_REQUEST);
+
+        Yii::$app->mailer->compose()
+            ->setFrom('app@example.com')
+            ->setTo('ada@example.com')
+            ->setSubject('First')
+            ->setTextBody('text')
+            ->send();
+        Yii::getLogger()->flush(true);
+
+        $file = $target->loadSnapshot($target->tag)?->summary->mailFiles[0] ?? '';
+
+        unlink("{$module->dataPath}/index.lock");
+        mkdir("{$module->dataPath}/index.lock");
+
+        try {
+            $target->collect([self::message('late')], true);
+
+            self::fail(
+                'An invalid lock path must make snapshot persistence fail.',
+            );
+        } catch (InvalidConfigException) {
+            self::assertFileExists(
+                "{$module->dataPath}/mail/{$file}",
+                'The written capture still refers to the message.',
+            );
+        } finally {
+            rmdir("{$module->dataPath}/index.lock");
+        }
+    }
+
+    public function testCollectReportsAPanelThatFailsWhenTheCaptureIsCompleted(): void
+    {
+        $failing = new class extends LogCollector {
+            public bool $fails = false;
+
+            protected function snapshot(): LogSnapshot|null
+            {
+                return $this->fails ? throw new RuntimeException('Late failure.') : parent::snapshot();
+            }
+        };
+
+        Yii::$app->getRequest()->setUrl('dummy');
+
+        $module = $this->newModuleWithIsolatedDataPath(['collectors' => ['log' => $failing]]);
+
+        $target = new LogTarget($module);
+
+        $target->collect([self::message('first')], true);
+
+        $failing->fails = true;
+
+        $target->collect([self::message('late')], true);
+
+        $snapshot = $target->loadSnapshot($target->tag);
+
+        self::assertArrayHasKey(
+            'log',
+            $snapshot->failures ?? [],
+            'The failure of the later capture must be stored.',
+        );
+        self::assertArrayHasKey(
+            'request',
+            $snapshot->panels ?? [],
+            'The other panels must keep their data.',
         );
     }
 
@@ -338,6 +633,26 @@ final class LogTargetTest extends TestCase
         );
 
         $this->cleanupDataPath($module);
+    }
+
+    public function testCollectSummaryReadsTheRequestTimeOfTheBoundRequestInsteadOfAStaleServerVariable(): void
+    {
+        $received = microtime(true);
+
+        $module = $this->bootstrapBoundRequest(['REQUEST_TIME_FLOAT' => $received]);
+
+        $summary = $this->invoke($module->getLogTarget(), 'collectSummary');
+
+        self::assertInstanceOf(
+            RequestSummary::class,
+            $summary,
+            'The summary must be captured.',
+        );
+        self::assertSame(
+            $received,
+            $summary->time,
+            'The time must be the one of the bound request, not the start of the worker.',
+        );
     }
 
     public function testCollectSummaryRedactsSensitiveQueryValues(): void
@@ -618,9 +933,11 @@ final class LogTargetTest extends TestCase
                 $target->messages,
                 'The failed capture must release buffered messages.',
             );
+            $target->collect([], true);
+
             self::assertNull(
                 $target->loadSnapshot($failedTag),
-                'A failed summary must not publish a snapshot.',
+                'A failed summary must not publish a snapshot, not even an empty one at shutdown.',
             );
         } finally {
             $this->cleanupWorker($target);
@@ -1362,6 +1679,8 @@ final class LogTargetTest extends TestCase
                 [['file' => $file]],
             );
 
+            $logTarget->beginRequest();
+
             $logTarget->tag = "mail-tag-{$index}";
 
             $logTarget->export();
@@ -1530,6 +1849,50 @@ final class LogTargetTest extends TestCase
         $this->mockWebApplication();
     }
 
+    /**
+     * Bootstraps the module in a worker that started five minutes ago, which leaves its start in `$_SERVER`.
+     *
+     * @param array<string, mixed> $serverParams Server parameters of the bound PSR-7 request.
+     * @param string $dataPath Directory of the captures.
+     */
+    private function bootstrapBoundRequest(array $serverParams, string $dataPath = '@runtime/debug'): Module
+    {
+        $_SERVER['REQUEST_TIME_FLOAT'] = microtime(true) - 300.0;
+
+        $this->mockWebApplication(
+            [
+                'components' => [
+                    'request' => [
+                        'class' => BridgeRequest::class,
+                        'psr7Request' => new ServerRequest(serverParams: $serverParams),
+                        'url' => '/site/about',
+                    ],
+                ],
+            ],
+        );
+
+        $module = new Module('debug', null, ['dataPath' => $dataPath]);
+
+        $module->bootstrap(Yii::$app);
+
+        return $module;
+    }
+
+    /**
+     * Bootstraps a module that writes into a directory of its own.
+     */
+    private function bootstrapIsolatedModule(): Module
+    {
+        // the logger outlives the application of an earlier test.
+        Yii::getLogger()->messages = [];
+
+        $module = $this->newModuleWithIsolatedDataPath();
+
+        $module->bootstrap(Yii::$app);
+
+        return $module;
+    }
+
     private function cleanupDataPath(Module $module): void
     {
         $dataPath = $module->dataPath;
@@ -1575,6 +1938,25 @@ final class LogTargetTest extends TestCase
         $this->cleanupDataPath($target->module);
     }
 
+    /**
+     * Returns the entries of one captured panel.
+     *
+     * @return array<array-key, mixed> Entries in capture order.
+     */
+    private static function entries(DebugSnapshot $snapshot, string $panel): array
+    {
+        $payload = $snapshot->panels[$panel] ?? null;
+
+        $entries = is_array($payload) ? $payload['entries'] ?? null : null;
+
+        self::assertIsArray(
+            $entries,
+            "Panel '{$panel}' must hold entries.",
+        );
+
+        return $entries;
+    }
+
     private function failWorkerCapture(LogTarget $target, CacheCollector $cache, RuntimeException $failure): void
     {
         $cache->record('get', 'first', 'miss');
@@ -1605,6 +1987,32 @@ final class LogTargetTest extends TestCase
         );
 
         return $collector;
+    }
+
+    /**
+     * Creates an application with an in-memory database and a mailer that writes files.
+     */
+    private function makeSqliteApplication(): Connection
+    {
+        $db = new Connection(['dsn' => 'sqlite::memory:']);
+
+        $db->open();
+
+        $this->mockWebApplication(
+            [
+                'components' => [
+                    'db' => $db,
+                    'mailer' => [
+                        'class' => Mailer::class,
+                        'fileTransportPath' => sys_get_temp_dir() . '/debug-mail-' . uniqid(),
+                        'useFileTransport' => true,
+                    ],
+                    'request' => ['url' => '/site/about'],
+                ],
+            ],
+        );
+
+        return $db;
     }
 
     /**

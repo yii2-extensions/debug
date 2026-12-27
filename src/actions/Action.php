@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\actions;
 
+use Exception;
 use Override;
 use PHPForge\Debug\Panel\PanelRenderContext;
 use PHPForge\Debug\Storage\{ExceptionSnapshot, RequestSummary};
@@ -12,14 +13,17 @@ use PHPForge\Debug\View\Sidebar\SidebarView;
 use Yii;
 use yii\base\{InvalidConfigException, ViewContextInterface};
 use yii\debug\collectors\MailCollector;
-use yii\debug\exception\Message;
+use yii\debug\exception\{CaptureNotFoundHttpException, Message};
 use yii\debug\{LogTarget, Module, Panel};
 use yii\debug\routing\DebugUrlGenerator;
+use yii\debug\view\ViewMessage;
 use yii\debug\widgets\shell\ShellContext;
 use yii\debug\widgets\sidebar\SidebarDataNormalizer;
-use yii\web\{NotFoundHttpException, Response};
+use yii\web\{HttpException, NotFoundHttpException, Response};
 
+use function array_key_first;
 use function dirname;
+use function sprintf;
 
 /**
  * Base class for the standalone debugger actions dispatched through {@see Module::$actionMap}.
@@ -126,9 +130,7 @@ class Action extends \yii\web\Action implements ViewContextInterface
             }
         }
 
-        throw new NotFoundHttpException(
-            Message::DEBUG_DATA_NOT_FOUND->getMessage($tag),
-        );
+        throw new CaptureNotFoundHttpException($tag);
     }
 
     /**
@@ -182,6 +184,42 @@ class Action extends \yii\web\Action implements ViewContextInterface
     }
 
     /**
+     * Answers an error of this action inside the debugger, so the host application never renders it with its layout.
+     *
+     * An AJAX request gets the notice alone, as it gets the content of a successful action.
+     *
+     * @param HttpException $exception Error raised by the parameters, the method, or the data of the request.
+     *
+     * @return mixed Rendered page, or another response body an action answers with.
+     */
+    public function renderError(HttpException $exception): mixed
+    {
+        $response = Yii::$app->getResponse();
+
+        $response->format = Response::FORMAT_HTML;
+
+        $response->setStatusCodeByException($exception);
+
+        $isCapture = $exception instanceof CaptureNotFoundHttpException;
+
+        $params = [
+            'explanation' => $isCapture
+                ? sprintf(ViewMessage::CAPTURE_ROTATION->value, $this->getDebugModule()->historySize)
+                : '',
+            'headline' => $isCapture ? ViewMessage::CAPTURE_NOT_FOUND_HEADLINE->value : $exception->getName(),
+            'message' => $exception->getMessage(),
+        ];
+
+        if (Yii::$app->getRequest()->getIsAjax()) {
+            return $this->renderPartial('error', $params);
+        }
+
+        $this->prepareErrorShell();
+
+        return $this->render('error', $params);
+    }
+
+    /**
      * Renders a debugger view without the page layout.
      *
      * @param string $view View name relative to {@see getViewPath()}.
@@ -192,6 +230,29 @@ class Action extends \yii\web\Action implements ViewContextInterface
     public function renderPartial(string $view, array $params = []): string
     {
         return Yii::$app->getView()->render($view, $params, $this);
+    }
+
+    /**
+     * Runs the action and answers the errors of the request, those with a `4xx` status, through {@see renderError()}.
+     *
+     * Any other exception is a failure of the debugger and stays with the error handler of the application.
+     *
+     * @param array<array-key, mixed> $params Parameters bound to `run()`.
+     *
+     * @return mixed Result of the action.
+     */
+    #[Override]
+    public function runWithParams(array $params)
+    {
+        try {
+            return parent::runWithParams($params);
+        } catch (Exception $exception) {
+            if ($exception instanceof HttpException && $exception->statusCode < 500) {
+                return $this->renderError($exception);
+            }
+
+            throw $exception;
+        }
     }
 
     /**
@@ -372,5 +433,29 @@ class Action extends \yii\web\Action implements ViewContextInterface
             ?? null;
 
         return ThemeResolver::resolve([ThemeResolver::COOKIE => $raw], $request->getQueryParams());
+    }
+
+    /**
+     * Prepares the shared shell for an error page, which describes no capture.
+     *
+     * The header and the menu follow the capture the action loaded, or else the newest one.
+     */
+    private function prepareErrorShell(): void
+    {
+        $manifest = $this->getManifest();
+
+        $newestTag = array_key_first($manifest);
+
+        if ($this->summary === null && $newestTag !== null) {
+            $this->summary = $this->getLogTarget()->loadTagToPanels($newestTag);
+        }
+
+        Yii::$app->getView()->params['debugShell'] = $this->createShellContext(
+            ShellContext::MODE_VIEW,
+            $manifest,
+            $this->summary?->tag,
+            null,
+            SidebarDataNormalizer::fromStandalone($this->getDebugModule()->panels, $manifest),
+        );
     }
 }

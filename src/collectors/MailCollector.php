@@ -211,7 +211,7 @@ class MailCollector extends Collector
     }
 
     /**
-     * Extracts the plain-text body, prepared headers, and capture time from the Symfony-backed message, mutating
+     * Extracts the plain-text body, prepared headers, and declared date from the Symfony-backed message, mutating
      * `$messageData` in place.
      *
      * No-op for messages that are not {@see Message} instances.
@@ -239,7 +239,12 @@ class MailCollector extends Collector
 
         $messageData['body'] = $body;
         $messageData['headers'] = $part->getPreparedHeaders()->toString();
-        $messageData['time'] = $symfonyMessage->getDate();
+
+        $date = $symfonyMessage->getDate();
+
+        if ($date !== null) {
+            $messageData['time'] = $date;
+        }
     }
 
     /**
@@ -263,6 +268,7 @@ class MailCollector extends Collector
             'isSuccessful' => $event->isSuccessful,
             'reply' => $this->convertParams($message->getReplyTo()),
             'subject' => $message->getSubject(),
+            'time' => time(),
             'to' => $this->convertParams($message->getTo()),
         ];
 

@@ -6,6 +6,7 @@ use PHPForge\Inertia\Page as CorePage;
 use PHPForge\Vite\Configuration\{DevelopmentConfiguration, ProductionConfiguration};
 use PHPForge\Vite\Vite as CoreVite;
 use yii\inertia\{Page as AdapterPage, Vite};
+use yii2\extensions\psrbridge\runtime\{RuntimeInterface, RuntimeLogoInterface};
 
 // phpcs:disable PSR1.Files.SideEffects.FoundWithSymbols
 // ensure we get report on all possible php errors
@@ -45,6 +46,15 @@ if (class_exists(ProductionConfiguration::class) === false) {
 
 if (class_exists(CoreVite::class) === false) {
     require_once __DIR__ . '/stub/vite/Vite.php';
+}
+
+// Stand-in for the runtime description of the optional `yii2-extensions/psr-bridge` package.
+if (interface_exists(RuntimeInterface::class) === false) {
+    require_once __DIR__ . '/stub/psrbridge/RuntimeInterface.php';
+}
+
+if (interface_exists(RuntimeLogoInterface::class) === false) {
+    require_once __DIR__ . '/stub/psrbridge/RuntimeLogoInterface.php';
 }
 
 // Stand-ins for page and Vite classes of earlier `yii2-extensions/inertia` releases; the InertiaPanel and AssetPanel

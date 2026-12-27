@@ -96,6 +96,11 @@ Do not "fix" these; they are contracts of the installed package:
   under RoadRunner or FrankenPHP worker mode), Request reads its variables from that request and its response headers
   from the Yii response; it lists neither cookies the bridge sends nor headers PHP adds. Classic SAPIs read the
   superglobals and `headers_list()`.
+- Runtime opens from the runtime chip of the page header or of the toolbar, never from the side menu, and only captures
+  of Web requests have it. It names the server API or server software, or the server that the `runtime` component of a
+  PSR bridge integration describes, and shows handled requests only from that component or, under PHP-FPM, for the
+  current process. It lists environment variables only when `runtimeEnvironment` names them, and a failing
+  `runtimeFacts` provider appears as a warning in the panel.
 - A console run is stored under the `CONSOLE` method and marked in the Console column of History, whose filter separates
   console runs from Web requests; its Method cell stays empty, its exit code is the status and the user running it is in
   the IP column. The Console panel follows the Request layout. The command line is rebuilt from the parsed route,

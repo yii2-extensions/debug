@@ -53,6 +53,7 @@ final class Corpus
         'request' => 2,
         'router' => 24,
         'user' => 6,
+        'runtime' => 8,
         'collect' => 128,
         'export' => 1,
         'pdo' => 128,
@@ -518,6 +519,7 @@ final class Corpus
                 && str_contains($json, '"key":"items"') === ($case === 'requestLarge'),
             'router' => ($data['route'] ?? null) === 'catalog/list' && ($data['message'] ?? null) === 'route',
             'user' => str_contains($json, '"key":"id","value":{"type":"int","value":7}'),
+            'runtime' => str_contains($json, '"key":"sapi","value":{"type":"string","value":"' . PHP_SAPI . '"}'),
             'collect' => $target?->messages === $this->messages && $result === 26,
             'pdo', 'pdoOff', 'pdoSkip' => in_array($result, [1, '1'], true)
                 && DebugPdoStatement::$rowCounts === ($case === 'pdo' ? [0] : []),

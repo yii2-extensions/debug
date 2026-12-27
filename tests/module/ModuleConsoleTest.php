@@ -296,7 +296,10 @@ final class ModuleConsoleTest extends TestCase
         $db = $this->bootModuleWithDatabase();
 
         self::assertSame(
-            [DebugPdoStatement::class, []],
+            [
+                DebugPdoStatement::class,
+                [false],
+            ],
             $db->pdo?->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'Bootstrap must hook the connection before the command route is known.',
         );
@@ -322,7 +325,10 @@ final class ModuleConsoleTest extends TestCase
             'The late connection must be open.',
         );
         self::assertNotSame(
-            [DebugPdoStatement::class, []],
+            [
+                DebugPdoStatement::class,
+                [false],
+            ],
             $late->pdo->getAttribute(PDO::ATTR_STATEMENT_CLASS),
             'Connection opened by a skipped command must not be hooked.',
         );

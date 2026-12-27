@@ -73,6 +73,11 @@ final class UserCollectorTest extends TestCase
             $saved['id'] ?? null,
             'Identity id must round-trip.',
         );
+        self::assertSame(
+            ['id' => '7'],
+            $saved['identity'] ?? null,
+            'An identity without public properties must still be shown with its ID.',
+        );
         self::assertNull(
             $saved['attributes'] ?? null,
             'Non-Model identity must skip attribute labels.',
@@ -238,6 +243,11 @@ final class UserCollectorTest extends TestCase
         self::assertIsArray(
             $identityData,
             'Identity attributes must remain an array.',
+        );
+        self::assertSame(
+            '1',
+            $identityData['id'] ?? null,
+            'An ID that is no public property must be shown too.',
         );
         self::assertSame(
             SensitiveDataRedactor::PLACEHOLDER,

@@ -17,7 +17,6 @@ use yii\debug\exception\Message;
 use yii\debug\{Module, Panel};
 use yii\debug\tests\support\ActionTestCase;
 use yii\debug\widgets\shell\ShellContext;
-use yii\web\NotFoundHttpException;
 
 use function file_get_contents;
 use function file_put_contents;
@@ -114,18 +113,19 @@ final class CompareActionTest extends ActionTestCase
             'Baseline must remain in the manifest without its snapshot file.',
         );
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-older'),
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new CompareAction('compare'),
             $module,
             [
                 'baseline' => 'tag-compare-older',
                 'target' => 'tag-compare-newest',
             ],
+        );
+
+        $this->assertErrorPage(
+            404,
+            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-older'),
+            $html,
         );
     }
 
@@ -149,18 +149,19 @@ final class CompareActionTest extends ActionTestCase
         unset($manifest['entries']['tag-compare-older']);
         file_put_contents($indexFile, json_encode($manifest, JSON_THROW_ON_ERROR));
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-older'),
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new CompareAction('compare'),
             $module,
             [
                 'baseline' => 'tag-compare-older',
                 'target' => 'tag-compare-newest',
             ],
+        );
+
+        $this->assertErrorPage(
+            404,
+            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-older'),
+            $html,
         );
     }
 
@@ -174,18 +175,19 @@ final class CompareActionTest extends ActionTestCase
             [],
         );
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-absent'),
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new CompareAction('compare'),
             $module,
             [
                 'baseline' => 'tag-compare-absent',
                 'target' => 'tag-compare-known',
             ],
+        );
+
+        $this->assertErrorPage(
+            404,
+            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-absent'),
+            $html,
         );
     }
 
@@ -199,18 +201,19 @@ final class CompareActionTest extends ActionTestCase
             [],
         );
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-missing'),
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new CompareAction('compare'),
             $module,
             [
                 'baseline' => 'tag-compare-known',
                 'target' => 'tag-compare-missing',
             ],
+        );
+
+        $this->assertErrorPage(
+            404,
+            Message::DEBUG_DATA_NOT_FOUND->getMessage('tag-compare-missing'),
+            $html,
         );
     }
 
@@ -361,7 +364,7 @@ final class CompareActionTest extends ActionTestCase
         );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenSingleCaptureAndTargetOmitted(): void
+    public function testShowsErrorPageWhenSingleCaptureAndTargetOmitted(): void
     {
         $module = $this->bootDebugModule();
 
@@ -371,15 +374,16 @@ final class CompareActionTest extends ActionTestCase
             [],
         );
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            ViewMessage::COMPARISON_REQUIRES_TWO->value,
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new CompareAction('compare'),
             $module,
             ['baseline' => 'tag-compare-only'],
+        );
+
+        $this->assertErrorPage(
+            404,
+            ViewMessage::COMPARISON_REQUIRES_TWO->value,
+            $html,
         );
     }
 

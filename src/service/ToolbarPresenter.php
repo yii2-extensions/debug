@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace yii\debug\service;
 
-use PHPForge\Debug\Helper\Coerce;
 use PHPForge\Debug\Toolbar\DebugHeader;
 use Throwable;
 use Yii;
@@ -121,14 +120,11 @@ class ToolbarPresenter
             ],
         );
 
-        $rawStart = $_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true);
-        $requestStart = Coerce::floatOrNull($rawStart) ?? microtime(true);
-
         $response->getHeaders()
             ->set(DebugHeader::TAG->value, $logTarget->tag)
             ->set(
                 DebugHeader::DURATION->value,
-                number_format((microtime(true) - $requestStart) * 1000, 3, '.', ''),
+                number_format((microtime(true) - $logTarget->getRequestStart()) * 1000, 3, '.', ''),
             )
             ->set(DebugHeader::LINK->value, $url);
     }

@@ -153,8 +153,15 @@ final class PanelTest extends TestCase
 
         $data = $panel->getToolbarData();
 
-        self::assertSame('Broken', $data['title'] ?? null, 'Title must mirror the panel name.');
-        self::assertIsString($data['url'] ?? null, 'URL must be present.');
+        self::assertSame(
+            'Broken',
+            $data['title'] ?? null,
+            'Title must mirror the panel name.',
+        );
+        self::assertIsString(
+            $data['url'] ?? null,
+            'URL must be present.',
+        );
         self::assertSame(
             [
                 [
@@ -186,7 +193,11 @@ final class PanelTest extends TestCase
     {
         $panel = $this->makeCustomPanel('mail');
 
-        $item = ['value' => 1, 'status' => 'cross-request', 'url' => '/debug/view?tag=previous-tag&panel=mail'];
+        $item = [
+            'value' => 1,
+            'status' => 'cross-request',
+            'url' => '/debug/view?tag=previous-tag&panel=mail',
+        ];
 
         $panel->stubName = 'Mail';
         $panel->stubItems = [7 => $item];
@@ -341,7 +352,6 @@ final class PanelTest extends TestCase
             'tracePathMappings',
             ['/skip' => ['ignored', 'array'], '/app' => '/local'],
         );
-
         self::assertSame(
             '<a href="ide://open?url=file:///local/file.php&amp;line=10">/app/file.php:10</a>',
             $panel->getTraceLine(['file' => '/app/file.php', 'line' => 10]),
@@ -488,6 +498,7 @@ final class PanelTest extends TestCase
     public function testGetUrlUsesRenderContextOnlyForItsOwnTagAndPanel(): void
     {
         $panel = $this->makeCustomPanel('custom');
+
         $context = new PanelRenderContext(
             tag: 'test-tag',
             panel: 'custom',
@@ -503,17 +514,45 @@ final class PanelTest extends TestCase
 
         $panel->setRenderContext($context);
 
-        self::assertSame('/ctx/test-tag/custom', $panel->getUrl(), 'Matching tag and panel must use the context.');
+        self::assertSame(
+            '/ctx/test-tag/custom',
+            $panel->getUrl(),
+            'Matching tag and panel must use the context.',
+        );
 
         $foreignTag = $panel->getUrl(['tag' => 'other-tag']);
 
-        self::assertStringNotContainsString('/ctx/', $foreignTag, 'A foreign tag must bypass the context.');
-        self::assertStringContainsString('other-tag', $foreignTag, 'Foreign tag must reach the URL generator.');
+        self::assertStringNotContainsString(
+            '/ctx/',
+            $foreignTag,
+            'A foreign tag must bypass the context.',
+        );
+        self::assertStringContainsString(
+            'other-tag',
+            $foreignTag,
+            'Foreign tag must reach the URL generator.',
+        );
 
         $foreignPanel = $panel->getUrl(['panel' => 'other']);
 
-        self::assertStringNotContainsString('/ctx/', $foreignPanel, 'A foreign panel must bypass the context.');
-        self::assertStringContainsString('panel=other', $foreignPanel, 'Foreign panel must reach the URL generator.');
+        self::assertStringNotContainsString(
+            '/ctx/',
+            $foreignPanel,
+            'A foreign panel must bypass the context.',
+        );
+        self::assertStringContainsString(
+            'panel=other',
+            $foreignPanel,
+            'Foreign panel must reach the URL generator.',
+        );
+    }
+
+    public function testIsInSidebarDefaultsToTrue(): void
+    {
+        self::assertTrue(
+            $this->createPanel()->isInSidebar(),
+            'Panels must be listed by default.',
+        );
     }
 
     public function testIsVisibleDefaultsToTrue(): void
@@ -577,7 +616,9 @@ final class PanelTest extends TestCase
         $panel->id = 'custom';
 
         $this->expectException(HydrationException::class);
-        $this->expectExceptionMessage("Invalid debug snapshot value at '\$.panels.custom'");
+        $this->expectExceptionMessage(
+            "Invalid debug snapshot value at '\$.panels.custom'",
+        );
 
         $panel->hydrate(['anything' => 1]);
     }
