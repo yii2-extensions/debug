@@ -354,6 +354,31 @@ final class LogTargetTest extends TestCase
         );
     }
 
+    public function testCollectKeepsTheFailureOfAnotherCollectorWhenTheCaptureIsCompleted(): void
+    {
+        $collector = new CustomCollector();
+
+        $collector->failCapture = true;
+
+        Yii::$app->getRequest()->setUrl('dummy');
+
+        $target = new LogTarget(
+            $this->newModuleWithIsolatedDataPath(['collectors' => ['app.example' => $collector]]),
+        );
+
+        $target->collect([self::message('first')], true);
+
+        $collector->failCapture = false;
+
+        $target->collect([self::message('late')], true);
+
+        self::assertArrayHasKey(
+            'app.example',
+            $target->loadSnapshot($target->tag)->failures ?? [],
+            'The failure the first capture recorded must stay in the completed one.',
+        );
+    }
+
     public function testCollectKeepsTheMailFilesOfTheWrittenCaptureWhenItsCompletionFails(): void
     {
         $this->makeSqliteApplication();

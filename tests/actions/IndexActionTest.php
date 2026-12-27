@@ -53,16 +53,20 @@ final class IndexActionTest extends ActionTestCase
 
         $this->writeDebugSnapshot($module, 'tag-history-zone', [], ['time' => 1700000000.0]);
 
-        $html = $this->runDebugAction(new IndexAction('index'), $module);
+        $zone = date_default_timezone_get();
+
+        // the zone of PHP must differ from the zone of the formatter on every host.
+        date_default_timezone_set('UTC');
+
+        try {
+            $html = $this->runDebugAction(new IndexAction('index'), $module);
+        } finally {
+            date_default_timezone_set($zone);
+        }
 
         self::assertIsString(
             $html,
             'Index action must return rendered HTML.',
-        );
-        self::assertNotSame(
-            'Asia/Tokyo',
-            date_default_timezone_get(),
-            'The zone of PHP must differ from the zone of the formatter.',
         );
         self::assertStringContainsString(
             'Time (Asia/Tokyo)',

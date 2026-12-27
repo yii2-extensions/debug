@@ -38,6 +38,24 @@ final class ShellContextFactoryTest extends ActionTestCase
         );
     }
 
+    public function testBareShellMarksNoChipAsCurrent(): void
+    {
+        $shell = (new ShellContextFactory($this->bootDebugModule()))->bare('light');
+
+        self::assertFalse(
+            $shell->runtimeActive,
+            'A bare page does not show the Runtime panel.',
+        );
+        self::assertFalse(
+            $shell->phpInfoActive,
+            'A bare page does not show the PHP configuration.',
+        );
+        self::assertFalse(
+            $shell->configActive,
+            'A bare page does not show the Configuration panel.',
+        );
+    }
+
     public function testCapturedFailureKeepsThePanelReachable(): void
     {
         $module = $this->bootDebugModule();
