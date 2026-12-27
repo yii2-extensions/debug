@@ -285,6 +285,9 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase
         $_FILES = [];
         $_GET = [];
         $_POST = [];
+
+        // a closed session keeps its data in the superglobal.
+        unset($GLOBALS['_SESSION']);
     }
 
     /**
