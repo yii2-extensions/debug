@@ -12,6 +12,7 @@ use PHPForge\Debug\View\History\HistoryRow;
 use PHPUnit\Framework\Attributes\{Group, RequiresOperatingSystemFamily, TestWith};
 use ReflectionMethod;
 use RuntimeException;
+use Xepozz\InternalMocker\MockerState;
 use Yii;
 use yii\base\{Application, Exception, InvalidConfigException};
 use yii\db\Connection;
@@ -35,9 +36,11 @@ use function file_put_contents;
 use function glob;
 use function is_array;
 use function is_dir;
+use function memory_get_usage;
 use function mkdir;
 use function reset;
 use function rmdir;
+use function str_repeat;
 use function sys_get_temp_dir;
 use function time;
 use function touch;
@@ -332,13 +335,11 @@ final class LogTargetTest extends TestCase
         self::assertSame(
             [
                 [],
-                [],
                 null,
             ],
             [
                 $target->messages,
                 $this->getInaccessibleProperty($target, 'capturedMessages'),
-                $this->getInaccessibleProperty($target, 'captured'),
             ],
             'Nothing may stay in the memory of the worker.',
         );
@@ -392,6 +393,32 @@ final class LogTargetTest extends TestCase
         }
     }
 
+    public function testCollectReleasesThePanelsOfTheWrittenCapture(): void
+    {
+        Yii::$app->getRequest()->setUrl('dummy');
+
+        $collector = new CustomCollector();
+
+        $target = new LogTarget($this->newModuleWithIsolatedDataPath(['collectors' => [$collector]]));
+
+        $before = memory_get_usage();
+
+        $collector->value = str_repeat('x', 8_000_000);
+
+        $target->collect([self::message('request')], true);
+
+        $collector->value = null;
+
+        // the mocked file functions record what they were asked to write.
+        MockerState::resetState();
+
+        self::assertLessThan(
+            4_000_000,
+            memory_get_usage() - $before,
+            'The payload of 8 MB must live in the storage only.',
+        );
+    }
+
     public function testCollectReportsAPanelThatFailsWhenTheCaptureIsCompleted(): void
     {
         $failing = new class extends LogCollector {
@@ -426,6 +453,44 @@ final class LogTargetTest extends TestCase
             'request',
             $snapshot->panels ?? [],
             'The other panels must keep their data.',
+        );
+    }
+
+    public function testCollectStoresACustomProfilingPayloadWithoutDurationAndMemory(): void
+    {
+        $collector = new CustomCollector();
+
+        $collector->collectorId = 'profiling';
+
+        Yii::$app->getRequest()->setUrl('dummy');
+
+        $target = new LogTarget(
+            $this->newModuleWithIsolatedDataPath(['collectors' => ['profiling' => $collector]]),
+        );
+
+        $target->collect([self::message('request')], true);
+
+        $snapshot = $target->loadSnapshot($target->tag);
+
+        self::assertNotNull(
+            $snapshot,
+            'The capture must be readable.',
+        );
+        self::assertSame(
+            $collector->capture(),
+            $snapshot->panels['profiling'] ?? null,
+            'The payload must be stored as the collector returned it.',
+        );
+        self::assertSame(
+            [
+                null,
+                null,
+            ],
+            [
+                $snapshot->summary->processingTime,
+                $snapshot->summary->peakMemory,
+            ],
+            'The summary must state neither value.',
         );
     }
 
@@ -691,6 +756,38 @@ final class LogTargetTest extends TestCase
             'DATABASE_HOST=db.internal',
             $summary->url,
             'Non-credential query values must remain available in manifest URLs.',
+        );
+    }
+
+    public function testCollectWritesACompleteCaptureWhenTheStorageLostTheFirst(): void
+    {
+        Yii::$app->getRequest()->setUrl('dummy');
+
+        $module = $this->newModuleWithIsolatedDataPath();
+
+        $target = new LogTarget($module);
+
+        $target->collect([self::message('first')], true);
+
+        unlink("{$module->dataPath}/{$target->tag}.json");
+
+        $target->collect([self::message('late')], true);
+
+        $snapshot = $target->loadSnapshot($target->tag);
+
+        self::assertNotNull(
+            $snapshot,
+            'The later flush must write a capture.',
+        );
+        self::assertSame(
+            ['first', 'late'],
+            array_column(self::entries($snapshot, 'log'), 'message'),
+            'Logs must hold the messages of both flushes.',
+        );
+        self::assertArrayHasKey(
+            'request',
+            $snapshot->panels,
+            'The panels that do not read the log must be captured again.',
         );
     }
 

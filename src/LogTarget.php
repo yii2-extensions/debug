@@ -45,15 +45,13 @@ class LogTarget extends Target
     public string $tag = '';
 
     /**
-     * Capture written for the current request while it can still be completed, or `null`.
-     */
-    private DebugSnapshot|null $captured = null;
-    /**
-     * Messages the written capture holds, kept to complete it when the request logs more.
+     * Messages the written capture holds, kept to complete it when the request logs more, or `null` without one.
      *
-     * @var array<int, LogMessage>
+     * The capture itself is read from the storage when that happens, so its panels do not stay in memory.
+     *
+     * @var array<int, LogMessage>|null
      */
-    private array $capturedMessages = [];
+    private array|null $capturedMessages = null;
     /**
      * Time the debugger started capturing the current request.
      */
@@ -99,8 +97,7 @@ class LogTarget extends Target
     {
         $this->tag = bin2hex(random_bytes(16));
 
-        $this->captured = null;
-        $this->capturedMessages = [];
+        $this->capturedMessages = null;
         $this->captureStart = microtime(true);
         $this->exported = false;
         $this->messages = [];
@@ -147,15 +144,14 @@ class LogTarget extends Target
     public function export(): void
     {
         $this->messages = [
-            ...$this->capturedMessages,
+            ...$this->capturedMessages ?? [],
             ...$this->messages,
         ];
 
         try {
-            $snapshot = $this->write($this->module->getCollectorCoordinator());
+            $this->write($this->module->getCollectorCoordinator());
 
             if (ServerRequestReader::bound(Yii::$app->getRequest()) === null) {
-                $this->captured = $snapshot;
                 $this->capturedMessages = $this->messages;
             }
         } finally {
@@ -537,21 +533,21 @@ class LogTarget extends Target
      * Captures the request inside a complete collector lifecycle and commits the snapshot with its mail cleanup.
      *
      * @param CollectorCoordinator $coordinator Coordinator driving the module collectors.
-     *
-     * @return DebugSnapshot Written capture.
      */
-    private function write(CollectorCoordinator $coordinator): DebugSnapshot
+    private function write(CollectorCoordinator $coordinator): void
     {
-        return $coordinator->run(function () use ($coordinator): DebugSnapshot {
-            $snapshot = $this->captured === null
+        $coordinator->run(function () use ($coordinator): void {
+            $captured = $this->capturedMessages === null ? null : $this->loadSnapshot($this->tag);
+
+            $snapshot = $captured === null
                 ? $this->captureRequest($coordinator)
-                : $this->completeCapture($coordinator, $this->captured);
+                : $this->completeCapture($coordinator, $captured);
 
             try {
                 $result = $this->store()->writeSnapshotResult($snapshot, $this->module->historySize);
             } catch (Throwable $failure) {
                 // the capture written before still refers to the files.
-                if ($this->captured === null) {
+                if ($captured === null) {
                     $this->removeMailFiles($snapshot->summary);
                 }
 
@@ -563,8 +559,6 @@ class LogTarget extends Target
             }
 
             $this->reconcileMailFiles($result->entries);
-
-            return $snapshot;
         });
     }
 }

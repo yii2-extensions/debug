@@ -90,8 +90,8 @@ $comparisonBaseline = $comparisonTags[1] ?? null;
                     ],
                     [
                         'attribute' => 'time',
-                        // every time follows the time zone of the application.
-                        'label' => ViewMessage::TIME->value . ' (' . date('T') . ')',
+                        // the cells are formatted in the time zone of the formatter.
+                        'label' => ViewMessage::TIME->value . ' (' . Yii::$app->formatter->timeZone . ')',
                         'value' => static fn(HistoryRow $data): string => HistoryRowRenderer::renderTimeCell($data),
                         'format' => 'raw',
                     ],

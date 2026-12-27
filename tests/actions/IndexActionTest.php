@@ -14,6 +14,7 @@ use yii\debug\tests\support\ActionTestCase;
 use yii\debug\widgets\shell\ShellContext;
 
 use function array_key_first;
+use function date_default_timezone_get;
 
 /**
  * Unit tests for {@see IndexAction} covering history rendering with a cursor, captured shell metadata, the comparison
@@ -41,6 +42,37 @@ final class IndexActionTest extends ActionTestCase
             'tag-index-scope',
             $html,
             'A scope that holds no filter list must leave the grid unfiltered.',
+        );
+    }
+
+    public function testActionIndexLabelsTheTimeColumnWithTheZoneOfTheFormatter(): void
+    {
+        $module = $this->bootDebugModule();
+
+        Yii::$app->formatter->timeZone = 'Asia/Tokyo';
+
+        $this->writeDebugSnapshot($module, 'tag-history-zone', [], ['time' => 1700000000.0]);
+
+        $html = $this->runDebugAction(new IndexAction('index'), $module);
+
+        self::assertIsString(
+            $html,
+            'Index action must return rendered HTML.',
+        );
+        self::assertNotSame(
+            'Asia/Tokyo',
+            date_default_timezone_get(),
+            'The zone of PHP must differ from the zone of the formatter.',
+        );
+        self::assertStringContainsString(
+            'Time (Asia/Tokyo)',
+            $html,
+            'The heading must name the zone of the formatter.',
+        );
+        self::assertStringContainsString(
+            '2023-11-15 07:13:20',
+            $html,
+            'The row must show the time in that zone.',
         );
     }
 
