@@ -96,15 +96,9 @@ abstract class ActionTestCase extends TestCase
         $module->bootstrap(Yii::$app);
 
         // Purge any residue from prior tests so each run starts with an empty manifest.
-        $dataPath = Yii::getAlias($module->dataPath);
+        $this->purgeCaptures();
 
-        @mkdir($dataPath, 0o777, true);
-
-        $files = glob("{$dataPath}/*.json");
-
-        foreach ($files === false ? [] : $files as $file) {
-            @unlink($file);
-        }
+        @mkdir(Yii::getAlias($module->dataPath), 0o777, true);
 
         return $module;
     }
@@ -122,5 +116,25 @@ abstract class ActionTestCase extends TestCase
         Yii::$app->requestedRoute = $action->getUniqueId();
 
         return $action->runWithParams($params);
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+
+        // captures live on disk, so a broken one would reach the next test that reads the default data path.
+        $this->purgeCaptures();
+    }
+
+    /**
+     * Deletes the captures and the manifest stored in the default data path.
+     */
+    private function purgeCaptures(): void
+    {
+        $files = glob(dirname(__DIR__, 2) . '/runtime/debug/*.json');
+
+        foreach ($files === false ? [] : $files as $file) {
+            @unlink($file);
+        }
     }
 }
