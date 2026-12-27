@@ -9,7 +9,8 @@ use PHPForge\Debug\Capture\CapturePolicy;
 use PHPForge\Debug\Helper\{Coerce, SensitiveDataRedactor};
 use PHPForge\Debug\Panel\Request\{RequestMessage, RequestSnapshot};
 use Yii;
-use yii\base\{InlineAction, InvalidConfigException};
+use yii\base\InlineAction;
+use yii\debug\service\ServerRequestReader;
 use yii\helpers\ArrayHelper;
 use yii\web\{Request, Session, User};
 
@@ -156,9 +157,9 @@ class RequestCollector extends Collector
     /**
      * Returns the active flash messages without deleting them or touching the deletion counters.
      *
-     * Reads an active session. With a bound PSR-7 server request, the bridge closes the session while it converts the
-     * response, before the capture runs; the flash messages are then read from the `$_SESSION` values the closed
-     * session keeps until the next request resets them.
+     * The session is usually closed by the time the capture runs: Yii closes it in a shutdown function, and a PSR bridge
+     * while it converts the response. The flash messages are then read from the `$_SESSION` values it keeps until the
+     * next request resets them.
      *
      * @return array<int|string, mixed> Flash messages keyed by their session flash name.
      */
@@ -172,10 +173,8 @@ class RequestCollector extends Collector
 
         if ($session->getIsActive()) {
             $counters = $session->get($session->flashParam, []);
-        } elseif (self::psr7Request(Yii::$app->getRequest()) !== null) {
-            $counters = $_SESSION[$session->flashParam] ?? [];
         } else {
-            return [];
+            $counters = $_SESSION[$session->flashParam] ?? [];
         }
 
         if (!is_array($counters)) {
@@ -255,7 +254,7 @@ class RequestCollector extends Collector
 
         $policy = $this->capturePolicy()->withAdditionalSensitiveKeys(self::frameworkSensitiveKeys($request));
 
-        $psr7Request = self::psr7Request($request);
+        $psr7Request = ServerRequestReader::bound($request);
 
         $headers = $request->getHeaders();
 
@@ -311,7 +310,7 @@ class RequestCollector extends Collector
             'requestHeaders' => self::redactUrlHeaders($requestHeaders, $policy),
             'responseHeaders' => self::redactUrlHeaders($responseHeaders, $policy),
             'route' => $requestedAction !== null ? $requestedAction->getUniqueId() : Yii::$app->requestedRoute,
-            'statusCode' => Yii::$app->getResponse()->getStatusCode(),
+            'statusCode' => ServerRequestReader::responseStatus(),
         ];
 
         foreach ($this->displayVars as $name) {
@@ -410,31 +409,6 @@ class RequestCollector extends Collector
         }
 
         return $value;
-    }
-
-    /**
-     * Returns the PSR-7 server request bound to the Yii request, or `null` when the request reads the superglobals.
-     *
-     * Detects the `getPsr7Request()` method instead of a class, so `yii2-extensions/psr-bridge` stays optional. The
-     * bridge request throws {@see InvalidConfigException} while no request is bound, as under a classic SAPI.
-     *
-     * @param object $request Request component of the current application.
-     *
-     * @return object|null Bound PSR-7 server request, or `null` when none is bound.
-     */
-    private static function psr7Request(object $request): object|null
-    {
-        if (!method_exists($request, 'getPsr7Request')) {
-            return null;
-        }
-
-        try {
-            $psr7Request = $request->getPsr7Request();
-        } catch (InvalidConfigException) {
-            return null;
-        }
-
-        return is_object($psr7Request) ? $psr7Request : null;
     }
 
     /**

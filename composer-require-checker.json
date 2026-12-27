@@ -2,7 +2,11 @@
     "symbol-whitelist": [
         "YII_DEBUG",
         "YII_ENV",
+        "fpm_get_status",
+        "opcache_get_status",
         "posix_getpwuid",
-        "posix_getuid"
+        "posix_getuid",
+        "yii2\\extensions\\psrbridge\\runtime\\RuntimeInterface",
+        "yii2\\extensions\\psrbridge\\runtime\\RuntimeLogoInterface"
     ]
 }

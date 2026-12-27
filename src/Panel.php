@@ -295,6 +295,19 @@ class Panel extends Component implements ViewContextInterface
     }
 
     /**
+     * Returns whether the side menu lists the panel.
+     *
+     * A panel that another part of the page opens, such as a header chip, returns `false`. Unlike {@see isVisible()},
+     * this keeps its toolbar chip.
+     *
+     * @return bool `true` when a visible panel has an entry in the side menu; `false` otherwise.
+     */
+    public function isInSidebar(): bool
+    {
+        return true;
+    }
+
+    /**
      * Returns whether the panel should appear in the toolbar and sidebar navigation.
      *
      * Visibility is independent from {@see hasContent()} and does not disable capture, hydration, or direct detail

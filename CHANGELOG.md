@@ -5,10 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.3.1 Under development
+## 0.4.0 Under development
 
 - chore: update workflow actions to version `2.0.10` and upgrade phpstan dependency to `^0.7`; add new console images.
 - fix: remove redundant permissions declaration from security workflow.
+- feat!: add the Runtime panel, keep the logs of failed requests, and fix request time, flashes and account data under every runtime.
 
 ## 0.3.0 December 14, 2026
 

@@ -337,6 +337,11 @@ enum Message: string
     case PANELS_NOT_INITIALIZED = 'Debug panels have not been initialized.';
 
     /**
+     * The PHP configuration disables `phpinfo()`.
+     */
+    case PHP_INFO_DISABLED = 'The "disable_functions" directive of PHP disables phpinfo().';
+
+    /**
      * A portable panel is rendered before any capture was hydrated into it.
      *
      * Format: "No portable panel capture has been hydrated."
@@ -365,6 +370,16 @@ enum Message: string
     case PROVIDER_PANEL_REQUIRED = 'A declarative debug panel provider must be configured.';
 
     /**
+     * The captured query named by its sequence number does not exist.
+     */
+    case QUERY_NOT_FOUND = 'Captured query not found.';
+
+    /**
+     * The EXPLAIN request names no query.
+     */
+    case QUERY_PARAMETERS_INVALID = 'The tag and the sequence number of a captured query are required.';
+
+    /**
      * A requested queue job record cannot be found.
      *
      * Format: "Queue job record not found."
@@ -384,6 +399,14 @@ enum Message: string
      * Format: "Could not load required service: %s"
      */
     case REQUIRED_SERVICE_NOT_FOUND = 'Could not load required service: %s';
+
+    /**
+     * A runtime facts provider does not resolve to a callable object.
+     *
+     * Format: "Runtime facts provider must be a callable object, its class name, or its configuration."
+     */
+    case RUNTIME_FACTS_INVALID = 'Runtime facts provider must be a callable object, its class name, or its '
+        . 'configuration.';
 
     /**
      * A filter banner lacks its required search model.

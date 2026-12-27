@@ -12,9 +12,9 @@ use yii\debug\actions\IndexAction;
 use yii\debug\exception\Message;
 use yii\debug\tests\support\ActionTestCase;
 use yii\debug\widgets\shell\ShellContext;
-use yii\web\BadRequestHttpException;
 
 use function array_key_first;
+use function date_default_timezone_get;
 
 /**
  * Unit tests for {@see IndexAction} covering history rendering with a cursor, captured shell metadata, the comparison
@@ -42,6 +42,41 @@ final class IndexActionTest extends ActionTestCase
             'tag-index-scope',
             $html,
             'A scope that holds no filter list must leave the grid unfiltered.',
+        );
+    }
+
+    public function testActionIndexLabelsTheTimeColumnWithTheZoneOfTheFormatter(): void
+    {
+        $module = $this->bootDebugModule();
+
+        Yii::$app->formatter->timeZone = 'Asia/Tokyo';
+
+        $this->writeDebugSnapshot($module, 'tag-history-zone', [], ['time' => 1700000000.0]);
+
+        $zone = date_default_timezone_get();
+
+        // the zone of PHP must differ from the zone of the formatter on every host.
+        date_default_timezone_set('UTC');
+
+        try {
+            $html = $this->runDebugAction(new IndexAction('index'), $module);
+        } finally {
+            date_default_timezone_set($zone);
+        }
+
+        self::assertIsString(
+            $html,
+            'Index action must return rendered HTML.',
+        );
+        self::assertStringContainsString(
+            'Time (Asia/Tokyo)',
+            $html,
+            'The heading must name the zone of the formatter.',
+        );
+        self::assertStringContainsString(
+            '2023-11-15 07:13:20',
+            $html,
+            'The row must show the time in that zone.',
         );
     }
 
@@ -362,7 +397,7 @@ final class IndexActionTest extends ActionTestCase
      */
     #[TestWith([['tag' => ['x']]])]
     #[TestWith([['console' => ['1']]])]
-    public function testThrowBadRequestHttpExceptionForANonScalarFilterValue(array $filters): void
+    public function testShowsErrorPageForANonScalarFilterValue(array $filters): void
     {
         $module = $this->bootDebugModule();
 
@@ -370,11 +405,12 @@ final class IndexActionTest extends ActionTestCase
 
         $_GET['Debug'] = $filters;
 
-        $this->expectException(BadRequestHttpException::class);
-        $this->expectExceptionMessage(
-            Message::HISTORY_FILTER_INVALID->getMessage((string) array_key_first($filters)),
-        );
+        $html = $this->runDebugAction(new IndexAction('index'), $module);
 
-        $this->runDebugAction(new IndexAction('index'), $module);
+        $this->assertErrorPage(
+            400,
+            Message::HISTORY_FILTER_INVALID->getMessage((string) array_key_first($filters)),
+            $html,
+        );
     }
 }

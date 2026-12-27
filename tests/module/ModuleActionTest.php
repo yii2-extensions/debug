@@ -200,6 +200,7 @@ final class ModuleActionTest extends ModuleTestCase
         $module = new class ('debug', Yii::$app, ['actionMap' => ['index' => ['class' => ConfigurableAction::class, 'label' => 'hook-dispatch']]]) extends Module {
             public int $panelServiceInitializations = 0;
             public int $globalSettingsResets = 0;
+            public int $globalSettingsRestorations = 0;
 
             protected function corePanels(): array
             {
@@ -216,6 +217,12 @@ final class ModuleActionTest extends ModuleTestCase
             {
                 parent::resetGlobalSettings();
                 ++$this->globalSettingsResets;
+            }
+
+            protected function restoreGlobalSettings(): void
+            {
+                parent::restoreGlobalSettings();
+                ++$this->globalSettingsRestorations;
             }
         };
 
@@ -241,6 +248,11 @@ final class ModuleActionTest extends ModuleTestCase
             0,
             $module->globalSettingsResets,
             'Authorized dispatch must invoke the subclass reset hook.',
+        );
+        self::assertGreaterThan(
+            0,
+            $module->globalSettingsRestorations,
+            'The end of the action must invoke the subclass restore hook.',
         );
     }
 }

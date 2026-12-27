@@ -318,8 +318,8 @@ class DbCollector extends Collector
      * hook through {@see instrument()} when the module has not already done so.
      *
      * The counts are discarded only when they belong to another request, so the collector survives being restarted
-     * inside one request: a handled exception makes the logger flush twice, and each flush drives
-     * {@see LogTarget::export()} through a full shutdown/startup cycle.
+     * inside one request: {@see LogTarget::export()} runs a full startup/shutdown cycle, and runs again when the
+     * request logs more after its capture was written.
      */
     protected function start(): void
     {
@@ -377,7 +377,14 @@ class DbCollector extends Collector
     private static function installStatementClass(mixed $candidate): void
     {
         if ($candidate instanceof Connection && $candidate->enableProfiling) {
-            $candidate->pdo?->setAttribute(PDO::ATTR_STATEMENT_CLASS, [DebugPdoStatement::class, []]);
+            $candidate->pdo?->setAttribute(
+                PDO::ATTR_STATEMENT_CLASS,
+                [
+                    DebugPdoStatement::class,
+                    // SQLite reports no count for the rows a statement returns, only for those it changes.
+                    [$candidate->getDriverName() !== 'sqlite'],
+                ],
+            );
         }
     }
 

@@ -27,7 +27,7 @@
 
 <p align="center">
     <strong>Debugger and toolbar for Yii2 applications</strong><br>
-    <em>Pico-inspired UI, scoped CSS, light/dark mode, and 15 inspection panels</em>
+    <em>Pico-inspired UI, scoped CSS, light/dark mode, and 16 inspection panels</em>
 </p>
 
 <picture>
@@ -57,11 +57,11 @@ The 0.2 line does not support Yii2 2.0.x.
 If the Yii 22 mailer is not already a root requirement, add both packages with a scoped development flag for the mailer:
 
 ```bash
-composer require yii2-extensions/debug:^0.3 yiisoft/yii2-symfonymailer:^22.0@dev --dev
+composer require yii2-extensions/debug:^0.4 yiisoft/yii2-symfonymailer:^22.0@dev --dev
 ```
 
 For an existing root mailer requirement, keep its dependency section and ensure its constraint includes `@dev`; require
-only `yii2-extensions/debug:^0.3` with `--dev`. See [installation](docs/installation.md) for entry-script setup, asset
+only `yii2-extensions/debug:^0.4` with `--dev`. See [installation](docs/installation.md) for entry-script setup, asset
 publication and verification.
 
 When upgrading from 0.1, review the [upgrade guide](UPGRADE.md) and [migration guide](docs/migration.md). Keep the
@@ -87,8 +87,8 @@ Keep the registration inside the development guard. Do not bootstrap the module 
 ### Basic usage
 
 Open an application page, expand the toolbar at the bottom, and select a panel chip to inspect the request. Use the Yii
-chip for Configuration and the PHP chip for PHP info. Switch between light and dark themes from the toolbar, and press
-`Escape` to close the drawer.
+chip for History, the PHP chip for PHP info, and the Config chip in the header of a debugger page for Configuration.
+Switch between light and dark themes from the toolbar, and press `Escape` to close the drawer.
 
 In Logs, messages written through the Yii 22 PSR-3 adapter `yii\log\PsrLogger` show their PSR-3 context under the
 message in a collapsed "Context" disclosure; the `category` key is omitted only when it matches the row's category shown
@@ -106,7 +106,7 @@ then marks each console run in its Console column, with its redacted command lin
 
 The module runs with no options: up to 50 retained requests, captures under `@runtime/debug`, and a bottom toolbar. See
 the [configuration reference](docs/configuration.md) for custom collectors and panels, the Inertia and Vite providers,
-database capture, worker runtimes, console commands, IDE links, and the standalone router.
+database capture, worker runtimes, the Runtime panel, console commands, IDE links, and the standalone router.
 
 Debug Core ships compiled assets through Composer. Consumers do not need Node.js, Foxy or an npm asset alias for the
 debugger; frontend source development remains in `php-forge/debug-core`.

@@ -69,6 +69,95 @@ also remain visible in Details.
 </details>
 
 <details>
+<summary>Runtime</summary>
+
+The panel shows the server, its mode and, for worker runtimes, the worker process that handled the request; for
+RoadRunner it also lists the HTTP workers.
+
+<details>
+<summary>nginx with PHP-FPM</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-nginx-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-nginx-light.png">
+    <img src="images/runtime-nginx-light.png" alt="Runtime panel under nginx with PHP-FPM">
+</picture>
+</details>
+
+<details>
+<summary>Angie with PHP-FPM</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-angie-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-angie-light.png">
+    <img src="images/runtime-angie-light.png" alt="Runtime panel under Angie with PHP-FPM">
+</picture>
+</details>
+
+<details>
+<summary>Apache with PHP-FPM</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-apache-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-apache-light.png">
+    <img src="images/runtime-apache-light.png" alt="Runtime panel under Apache with PHP-FPM">
+</picture>
+</details>
+
+<details>
+<summary>FrankenPHP classic</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-frankenphp-classic-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-frankenphp-classic-light.png">
+    <img src="images/runtime-frankenphp-classic-light.png" alt="Runtime panel under FrankenPHP classic">
+</picture>
+</details>
+
+<details>
+<summary>FrankenPHP worker</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-frankenphp-worker-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-frankenphp-worker-light.png">
+    <img src="images/runtime-frankenphp-worker-light.png" alt="Runtime panel under FrankenPHP worker">
+</picture>
+</details>
+
+<details>
+<summary>RoadRunner</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-roadrunner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-roadrunner-light.png">
+    <img src="images/runtime-roadrunner-light.png" alt="Runtime panel under RoadRunner">
+</picture>
+</details>
+
+<details>
+<summary>Rapira classic</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-rapira-classic-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-rapira-classic-light.png">
+    <img src="images/runtime-rapira-classic-light.png" alt="Runtime panel under Rapira classic">
+</picture>
+</details>
+
+<details>
+<summary>Rapira worker</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-rapira-worker-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-rapira-worker-light.png">
+    <img src="images/runtime-rapira-worker-light.png" alt="Runtime panel under Rapira worker">
+</picture>
+</details>
+
+<details>
+<summary>Rapira dispatcher</summary>
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/runtime-rapira-dispatcher-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/runtime-rapira-dispatcher-light.png">
+    <img src="images/runtime-rapira-dispatcher-light.png" alt="Runtime panel under Rapira dispatcher">
+</picture>
+</details>
+
+</details>
+
+<details>
 <summary>PHP info</summary>
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/phpinfo-dark.png">
@@ -148,24 +237,6 @@ configured explicitly for compatibility.</p>
     <source media="(prefers-color-scheme: dark)" srcset="images/user-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="images/user-light.png">
     <img src="images/user-light.png" alt="User panel">
-</picture>
-</details>
-
-<details>
-<summary>User Roles and Permissions</summary>
-<picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/user-roles-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="images/user-roles-light.png">
-    <img src="images/user-roles-light.png" alt="User panel — Roles and Permissions">
-</picture>
-</details>
-
-<details>
-<summary>User Switch User</summary>
-<picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/user-switch-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="images/user-switch-light.png">
-    <img src="images/user-switch-light.png" alt="User panel — Switch User">
 </picture>
 </details>
 

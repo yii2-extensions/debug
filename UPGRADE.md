@@ -1,5 +1,14 @@
 # Upgrade Guide
 
+## 0.4.0
+
+- Update this package together with `php-forge/debug-core` `^0.3`, and republish the debugger assets.
+- The side menu no longer lists Configuration and Runtime. Open them from the `CONFIG` chip and the runtime chip of the
+  page header; a custom panel leaves the menu by overriding `Panel::isInSidebar()`.
+- The Yii chip of the toolbar opens History instead of Configuration.
+- An application whose Content Security Policy restricts images must allow `data:` in `img-src` on the debugger routes
+  to see the logo of the runtime.
+
 ## 0.3.0
 
 - With a custom `dataPath` and the default `mailPath`, captured mail is stored in the `mail` directory of `dataPath`

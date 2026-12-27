@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\widgets\shell;
 
+use PHPForge\Debug\Panel\Runtime\RuntimeSnapshot;
 use PHPForge\Debug\View\Sidebar\SidebarView;
 
 /**
@@ -82,5 +83,29 @@ final readonly class ShellContext
          * Sidebar view-model, or `null` for bare pages.
          */
         public SidebarView|null $sidebar,
+        /**
+         * Runtime named in the brand bar, or `null` for bare pages.
+         */
+        public RuntimeSnapshot|null $runtime = null,
+        /**
+         * Runtime panel of the capture, opened by the runtime chip; `null` renders the chip as plain text.
+         */
+        public string|null $runtimeUrl = null,
+        /**
+         * Whether the page shows the Runtime panel, which marks the runtime chip as current.
+         */
+        public bool $runtimeActive = false,
+        /**
+         * PHP configuration page, opened by the PHP chip; `null` renders the chip as plain text.
+         */
+        public string|null $phpInfoUrl = null,
+        /**
+         * Whether the page shows the PHP configuration, which marks the PHP chip as current.
+         */
+        public bool $phpInfoActive = false,
+        /**
+         * Whether the page shows the Configuration panel, which marks the Configuration chip as current.
+         */
+        public bool $configActive = false,
     ) {}
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace yii\debug\tests\collectors;
 
+use DateTimeImmutable;
 use PHPForge\Debug\Panel\Mail\MailEntry;
 use PHPUnit\Framework\Attributes\Group;
 use Stringable;
@@ -17,7 +18,7 @@ use yii\debug\tests\support\Captured;
 use yii\debug\tests\support\TestCase;
 use yii\log\Logger;
 use yii\mail\{BaseMailer, MailEvent, MessageInterface};
-use yii\symfonymailer\Mailer;
+use yii\symfonymailer\{Mailer, Message as SymfonyMessage};
 
 use function array_column;
 use function fileperms;
@@ -69,6 +70,31 @@ final class MailCollectorTest extends TestCase
             'time',
             $messageData,
             "Non-Symfony path must not add a 'time' slot.",
+        );
+    }
+
+    public function testAddMoreInformationKeepsTheDateTheMessageDeclares(): void
+    {
+        $collector = $this->makeCollector();
+
+        $date = new DateTimeImmutable('2026-01-02 03:04:05 UTC');
+        $message = new SymfonyMessage();
+
+        $message->setTextBody('text');
+        $message->getSymfonyEmail()->date($date);
+
+        $messageData = ['time' => 1];
+
+        $args = [$message];
+
+        $args[1] = &$messageData;
+
+        $this->invoke($collector, 'addMoreInformation', $args);
+
+        self::assertEquals(
+            $date,
+            $messageData['time'],
+            'A declared date must replace the time the message was sent.',
         );
     }
 
@@ -253,6 +279,14 @@ final class MailCollectorTest extends TestCase
 
     public function testInitCapturesMessagesViaMailerAfterSendListener(): void
     {
+        MockerState::addCondition(
+            'yii\\debug\\collectors',
+            'time',
+            [],
+            1_757_700_000,
+            true,
+        );
+
         $collector = $this->makeCollector();
 
         $path = sys_get_temp_dir() . '/yii2-debug-mail-capture-' . uniqid('', true);
@@ -336,6 +370,12 @@ final class MailCollectorTest extends TestCase
                 'Standalone captured mail directory must default to owner-only mode.',
             );
         }
+
+        self::assertSame(
+            1_757_700_000,
+            $captured->getTime(),
+            'A message without a date must show when it was sent.',
+        );
 
         unlink("{$path}/{$captured->getFile()}");
         rmdir($path);

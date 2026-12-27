@@ -53,6 +53,7 @@ final class Corpus
         'request' => 2,
         'router' => 24,
         'user' => 6,
+        'runtime' => 8,
         'collect' => 128,
         'export' => 1,
         'pdo' => 128,
@@ -385,7 +386,9 @@ final class Corpus
 
         if ($case === 'export') {
             return function () use ($target, $module): void {
-                // Replace the batch rather than append to it on versions that retain messages after export.
+                // Another export of the same request completes its capture instead of taking a new one.
+                $target->beginRequest();
+
                 $target->messages = $this->messages;
 
                 $module->getCollectorCoordinator()->startup();
@@ -518,9 +521,11 @@ final class Corpus
                 && str_contains($json, '"key":"items"') === ($case === 'requestLarge'),
             'router' => ($data['route'] ?? null) === 'catalog/list' && ($data['message'] ?? null) === 'route',
             'user' => str_contains($json, '"key":"id","value":{"type":"int","value":7}'),
+            'runtime' => str_contains($json, '"key":"sapi","value":{"type":"string","value":"' . PHP_SAPI . '"}'),
             'collect' => $target?->messages === $this->messages && $result === 26,
+            // SQLite does not count the rows a statement returns.
             'pdo', 'pdoOff', 'pdoSkip' => in_array($result, [1, '1'], true)
-                && DebugPdoStatement::$rowCounts === ($case === 'pdo' ? [0] : []),
+                && DebugPdoStatement::$rowCounts === ($case === 'pdo' ? [null] : []),
             default => false,
         };
 

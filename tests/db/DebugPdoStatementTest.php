@@ -110,6 +110,43 @@ final class DebugPdoStatementTest extends TestCase
         );
     }
 
+    public function testExecuteRecordsNoCountForReturnedRowsTheDriverDoesNotCount(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [DebugPdoStatement::class, [false]]);
+
+        DebugPdoStatement::$rowCounts = [];
+
+        $pdo->exec('CREATE TABLE item (id INTEGER)');
+
+        $insert = $pdo->prepare('INSERT INTO item VALUES (1), (2)');
+        $select = $pdo->prepare('SELECT id FROM item');
+
+        self::assertInstanceOf(
+            DebugPdoStatement::class,
+            $insert,
+            'PDO must create the statement with its argument.',
+        );
+        self::assertInstanceOf(
+            DebugPdoStatement::class,
+            $select,
+            'PDO must create the statement with its argument.',
+        );
+
+        $insert->execute();
+        $select->execute();
+
+        self::assertSame(
+            [
+                2,
+                null,
+            ],
+            DebugPdoStatement::$rowCounts,
+            'Only the changed rows are known.',
+        );
+    }
+
     public function testExecuteRecordsNothingWhileRecordingIsOff(): void
     {
         $pdo = new PDO('sqlite::memory:');
@@ -141,6 +178,31 @@ final class DebugPdoStatementTest extends TestCase
             1,
             $insert->rowCount(),
             'Row must be written.',
+        );
+    }
+
+    public function testExecuteRecordsTheCountOfReturnedRowsByDefault(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [DebugPdoStatement::class]);
+
+        DebugPdoStatement::$rowCounts = [];
+
+        $select = $pdo->prepare('SELECT 1');
+
+        self::assertInstanceOf(
+            DebugPdoStatement::class,
+            $select,
+            'PDO must create the statement without an argument.',
+        );
+
+        $select->execute();
+
+        self::assertSame(
+            [0],
+            DebugPdoStatement::$rowCounts,
+            'The count of the driver must be kept.',
         );
     }
 

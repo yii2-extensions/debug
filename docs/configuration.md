@@ -11,6 +11,10 @@ $config['modules']['debug']['toolbarPosition'] = 'bottom';
 These are the defaults: up to 50 retained requests, captures stored under `@runtime/debug`, and a bottom toolbar. The
 storage path accepts a registered Yii alias.
 
+A capture beyond `historySize` is removed with the next one. Its address then answers `404` with "Capture not found" and
+a link to History, inside the debugger. Other mistakes in a debugger address are explained the same way; a visitor whose
+access is denied gets the error page of the application instead.
+
 Captured mail is stored as `.eml` files in the `mail` directory of `dataPath`, so configurations with different data
 paths keep separate mail, and a file is deleted once no retained capture of its store references it. Mail downloads
 serve only those referenced files. To keep the mail elsewhere, configure the mail collector:
@@ -63,12 +67,126 @@ the debugger.
   `tmp_name` and `full_path`; no upload stream is opened.
 - Response headers come from the Yii response. Cookies, which the bridge sends as `Set-Cookie` headers, and headers PHP
   adds itself, such as `X-Powered-By`, are not listed.
-- Session and Flashes show the session data of the current request. The bridge closes the session before the capture is
-  written, so the flash messages are read from the data the closed session keeps.
+- Session and Flashes show the session data of the current request.
+- A request that ends without its response, for example through `exit()`, shows no status: the runtime answers on its
+  own and does not tell the application how.
+- The capture ends when the bridge finalizes the request. What the worker logs afterwards belongs to no request.
+- PHP keeps one peak memory counter per process, so in a worker the peak is the one of the request only when the
+  application calls `memory_reset_peak_usage()` in its `beforeRequest` event; otherwise it is the peak of the worker.
 - The capture policy applies to these values as it does to the superglobals. Under RoadRunner, the server parameters
   also contain the environment variables of the worker process.
 
 Apache, PHP-FPM, FrankenPHP classic mode and the built-in server keep reading the superglobals and `headers_list()`.
+
+Every time follows the time zone of the application, which the Time column of History names.
+
+### Request time and duration
+
+History, the Request and Profiling panels, the toolbar and the `X-Debug-Duration` header share one request start, the
+`REQUEST_TIME_FLOAT` of the bound PSR-7 request, or of `$_SERVER` when no request is bound:
+
+- With PHP-FPM, the PHP built-in server and every other classic mode, the duration includes the start of the script and
+  of the application, which run before the debugger does.
+- In worker mode, it starts when the runtime hands over the request. `$_SERVER` is not read, because it can hold the
+  start of the worker, as in the `dispatcher` mode of Rapira.
+- That mode reports when the server received the request, so the duration includes the wait for a free worker. The other
+  runtimes start counting once a process or worker takes the request.
+
+A bound request without the value, and a second run of the same application object without a bound request, start when
+the debugger begins capturing.
+
+## Runtime panel
+
+The Runtime panel describes the PHP runtime that served a Web request. Open it from the runtime chip in the header of
+any debugger page, or from the Runtime chip of the toolbar, next to the Yii and PHP versions; the side menu does not
+list it. The toolbar chip shows the runtime name, and in worker mode also the number of requests the worker handled when
+the application reports it.
+
+The header of every debugger page shows the name and version of the runtime next to the PHP version, with the logo the
+server integration provides or else a generic server icon. Like the PHP version, it describes the capture on the page
+(the newest one in History). A capture without runtime data has no Runtime panel, so its chip is plain text: it shows
+`PHP CLI` for a console command and the running server otherwise. The PHP version opens the PHP info page.
+
+The panel shows, for:
+
+- Any runtime: server API and software, protocol, HTTPS, PHP version and thread safety, process ID, memory in use, peak
+  and limit, and the state of OPcache, JIT and preloading.
+- PHP-FPM behind any Web server: also the pool from `fpm_get_status()`, with its process manager, accepted connections,
+  processes, listen queue, slow requests and the requests the current process handled.
+- An application run by a server integration of `yii2-extensions/psr-bridge`: also the server name and version, the
+  sections and tables only that server knows and, in worker mode, the requests handled, uptime, memory at start and
+  highest, recycle threshold, collection interval, persistent components and resetters.
+- An application with facts providers: also the name, version, sections and tables each provider returns.
+
+A runtime counts as a worker when a facts provider says so, else when the server integration does, else when the request
+component exposes a bound PSR-7 request. In a thread-safe build the process ID does not identify one worker, because all
+threads share the process.
+
+### Server integrations
+
+The packages `yii2-extensions/franken-php`, `yii2-extensions/road-runner` and `yii2-extensions/rapira` register a
+description of their server as the `runtime` application component, so the panel needs no configuration. The debugger
+reads an object under that ID that implements `yii2\extensions\psrbridge\runtime\RuntimeInterface` and ignores any other
+component; neither package requires the other. See
+[Runtime description](https://github.com/yii2-extensions/psr-bridge/blob/main/docs/configuration.md#runtime-description)
+to describe another server. Releases of the integrations without that component show only what PHP and the request tell.
+
+A runtime that also implements `yii2\extensions\psrbridge\runtime\RuntimeLogoInterface`, available since
+`yii2-extensions/psr-bridge` 0.6.2, provides its logo as an SVG document in UTF-8 of at most 16 KiB. Each capture stores
+a copy, so History keeps the right logo after you change the server. The debugger shows it only as an image with a
+`data:` URI, in which a browser runs no script and loads no other resource. An application whose Content Security Policy
+restricts images must allow `data:` in `img-src` on the debugger routes; otherwise the chip shows the name without the
+logo.
+
+### Runtime facts
+
+`runtimeFacts` lists providers of anything else worth showing. An entry is a callable object (a closure or one with
+`__invoke()`), the class name of one, or its configuration array; entries from several configuration files are merged
+like any other Yii list:
+
+```php
+$config['modules']['debug']['runtimeFacts'][] = \app\debug\PoolFacts::class;
+```
+
+The provider takes no argument and returns an array in which every key is optional. The
+[usage examples](examples.md#show-runtime-facts) contain a complete provider.
+
+```php
+/**
+ * @return array{
+ *     name?: string, // display name of the runtime, also shown in the toolbar
+ *     version?: string, // server version
+ *     logo?: string, // SVG document in UTF-8 of at most 16 KiB, shown in the page header
+ *     worker?: bool, // whether the process outlives the request
+ *     sections?: array<string, array<string, scalar|null>>, // title => label => value
+ *     tables?: array<string, array{columns: list<string>, rows: list<list<scalar|null>>}>, // title => table
+ * }
+ */
+public function __invoke(): array
+```
+
+- For the same key, or the same label in a section, a later provider wins.
+- Providers and the server integration run once per captured request, while the capture is written. Keep what does not
+  change in a static property, and give any call to the server a short timeout: a failure is isolated, a wait is not.
+- An exception, an entry that is not callable, or a value of another type never fails the request. The panel names the
+  source of the problem and shows the rest. Unknown keys are ignored.
+- A value is redacted when the capture policy denies its section label or table column. Other values are stored as
+  returned, so do not return addresses with credentials or data of other requests.
+
+### Environment variables
+
+The panel shows no environment variable unless `runtimeEnvironment` lists its name:
+
+```php
+$config['modules']['debug']['runtimeEnvironment'] = ['APP_RUNTIME', 'MAX_REQUESTS'];
+```
+
+Values are read with `getenv()`. A name the capture policy denies stays redacted, and an unset variable is shown as `—`.
+PHP-FPM passes the environment of its master process only with `clear_env = no`.
+
+The panel stores no other environment or server variable, and of the PHP-FPM status only the pool values and the request
+count of the current process: `fpm_get_status()` also returns the URI, query string and user of requests from other
+clients.
 
 ## Console commands
 

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace yii\debug\tests\console;
 
 use PHPUnit\Framework\Attributes\Group;
-use yii\debug\collectors\{AssetCollector, RequestCollector, UserCollector};
+use yii\debug\collectors\{AssetCollector, RequestCollector, RuntimeCollector, UserCollector};
 use yii\debug\{LogTarget, Module};
 use yii\debug\panels\AssetPanel;
 use yii\debug\tests\support\stub\Identity;
@@ -13,8 +13,8 @@ use yii\debug\tests\support\{Captured, TestCase};
 use yii\web\User;
 
 /**
- * Unit tests for the Web-only {@see RequestCollector}, {@see AssetCollector}, {@see UserCollector}, and
- * {@see AssetPanel} inside a console application.
+ * Unit tests for the Web-only {@see RequestCollector}, {@see AssetCollector}, {@see RuntimeCollector},
+ * {@see UserCollector}, and {@see AssetPanel} inside a console application.
  */
 #[Group('console')]
 final class WebOnlyCaptureTest extends TestCase
@@ -67,6 +67,20 @@ final class WebOnlyCaptureTest extends TestCase
         self::assertNull(
             Captured::request($collector),
             'Console request must yield no HTTP request.',
+        );
+    }
+
+    public function testRuntimeCollectorCapturesNothingForAConsoleRequest(): void
+    {
+        $this->mockApplication();
+
+        $collector = new RuntimeCollector();
+
+        $collector->startup();
+
+        self::assertNull(
+            Captured::runtime($collector),
+            'Console request must yield no runtime.',
         );
     }
 

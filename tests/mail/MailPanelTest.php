@@ -29,6 +29,19 @@ use function unlink;
 #[Group('mail')]
 final class MailPanelTest extends TestCase
 {
+    public function testDetailLinksTheStoredFileToItsDownload(): void
+    {
+        $panel = $this->makePanel(MailPanel::class, ['urlManager' => ['enablePrettyUrl' => true]]);
+
+        $this->hydratePanel($panel, MailSnapshot::capture([['file' => 'message.eml']]));
+
+        self::assertStringContainsString(
+            '<a href="' . Url::toRoute(['/debug/download-mail', 'file' => 'message.eml']) . '">message.eml</a>',
+            $panel->getDetail(),
+            'The stored file must open its download.',
+        );
+    }
+
     /**
      * @param class-string $class Library class exposing the stable entry point.
      * @param 'protected'|'public' $visibility Access required by consumers or subclasses.

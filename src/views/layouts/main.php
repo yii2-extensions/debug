@@ -45,6 +45,7 @@ if (!$shellContext instanceof ShellContext) {
 <?= $this->renderFile(
     Module::VIEW_PATH_ALIAS . '/_shell.php',
     [
+        'actionActive' => $shellContext->configActive,
         'actionIcon' => Icon::render('config'),
         'actionLabel' => ViewMessage::CONFIG->value,
         'actionTitle' => $shellContext->configUrl === null
@@ -57,7 +58,15 @@ if (!$shellContext instanceof ShellContext) {
         'mode' => $shellContext->mode,
         'peakMemory' => $shellContext->peakMemory,
         'phpIcon' => Icon::render('php-alt'),
+        'phpInfoActive' => $shellContext->phpInfoActive,
+        'phpInfoUrl' => $shellContext->phpInfoUrl,
         'phpVersion' => $shellContext->phpVersion,
+        'runtimeActive' => $shellContext->runtimeActive,
+        'runtimeIcon' => Icon::render('server'),
+        'runtimeLogo' => $shellContext->runtime?->logo(),
+        'runtimeName' => $shellContext->runtime?->name(),
+        'runtimeUrl' => $shellContext->runtimeUrl,
+        'runtimeVersion' => $shellContext->runtime?->version(),
         'sidebar' => $shellContext->sidebar !== null ? SidebarRenderer::render($shellContext->sidebar) : '',
         'themeIconMoon' => $shellContext->themeIconMoon,
         'themeIconSun' => $shellContext->themeIconSun,

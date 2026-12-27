@@ -1406,32 +1406,6 @@ final class RequestCollectorTest extends TestCase
         );
     }
 
-    public function testGetFlashesIgnoresClosedSessionWithoutBoundPsr7Request(): void
-    {
-        $collector = $this->makeCollector(['session' => ['class' => Session::class]]);
-
-        $session = Yii::$app->session;
-
-        $session->open();
-        $session->removeAll();
-        $session->setFlash('notice', 'Saved.');
-        $session->close();
-
-        $flashes = $this->invoke(
-            $collector,
-            'getFlashes',
-        );
-
-        $session->open();
-        $session->destroy();
-
-        self::assertSame(
-            [],
-            $flashes,
-            "A closed session must yield '[]'.",
-        );
-    }
-
     public function testGetFlashesReadsClosedSessionWhenPsr7RequestIsBound(): void
     {
         $collector = $this->makeBoundCollector(
@@ -1458,6 +1432,32 @@ final class RequestCollectorTest extends TestCase
             ['notice' => 'Saved.'],
             $flashes,
             'Flashes must be read from the data the closed session keeps.',
+        );
+    }
+
+    public function testGetFlashesReadsClosedSessionWithoutBoundPsr7Request(): void
+    {
+        $collector = $this->makeCollector(['session' => ['class' => Session::class]]);
+
+        $session = Yii::$app->session;
+
+        $session->open();
+        $session->removeAll();
+        $session->setFlash('notice', 'Saved.');
+        $session->close();
+
+        $flashes = $this->invoke(
+            $collector,
+            'getFlashes',
+        );
+
+        $session->open();
+        $session->destroy();
+
+        self::assertSame(
+            ['notice' => 'Saved.'],
+            $flashes,
+            'The session is closed before the capture runs at shutdown.',
         );
     }
 

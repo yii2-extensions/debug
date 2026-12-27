@@ -38,7 +38,7 @@
         "ext-pdo": "*",
         "composer-runtime-api": "^2.0",
         "php-forge/debug": "^0.4.1",
-        "php-forge/debug-core": "^0.2",
+        "php-forge/debug-core": "^0.3.2",
         "psr/event-dispatcher": "^1.0",
         "symfony/mime": "^7.4 || ^8.1",
         "ui-awesome/html": "^0.7.2",
@@ -83,6 +83,8 @@
             "tests/support/stub/inertia/CorePage.php",
             "tests/support/stub/inertia/Page.php",
             "tests/support/stub/inertia/Vite.php",
+            "tests/support/stub/psrbridge/RuntimeInterface.php",
+            "tests/support/stub/psrbridge/RuntimeLogoInterface.php",
             "tests/support/stub/vite/DevelopmentConfiguration.php",
             "tests/support/stub/vite/ProductionConfiguration.php",
             "tests/support/stub/vite/Vite.php"
@@ -90,7 +92,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "0.4.x-dev"
+            "dev-main": "0.5.x-dev"
         },
         "skills": {
             "source": "skills"

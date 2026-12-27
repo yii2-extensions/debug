@@ -12,7 +12,6 @@ use yii\debug\collectors\MailCollector;
 use yii\debug\exception\Message;
 use yii\debug\Module;
 use yii\debug\tests\support\ActionTestCase;
-use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 use function file_put_contents;
@@ -81,7 +80,7 @@ final class DownloadMailActionTest extends ActionTestCase
         );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenMailCollectorIsMissing(): void
+    public function testShowsErrorPageWhenMailCollectorIsMissing(): void
     {
         $module = $this->bootDebugModule(collectorless: true);
 
@@ -89,33 +88,35 @@ final class DownloadMailActionTest extends ActionTestCase
 
         $action->setModule($module);
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::MAIL_COLLECTOR_NOT_FOUND->getMessage(),
-        );
+        $html = $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'sample.eml']);
 
-        $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'sample.eml']);
+        $this->assertErrorPage(
+            404,
+            Message::MAIL_COLLECTOR_NOT_FOUND->getMessage(),
+            $html,
+        );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenMailFileDoesNotExist(): void
+    public function testShowsErrorPageWhenMailFileDoesNotExist(): void
     {
         $module = $this->bootDebugModule();
 
         $this->retain($module, 'missing-file.eml');
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::MAIL_FILE_NOT_FOUND->getMessage(),
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new DownloadMailAction('download-mail'),
             $module,
             ['file' => 'missing-file.eml'],
         );
+
+        $this->assertErrorPage(
+            404,
+            Message::MAIL_FILE_NOT_FOUND->getMessage(),
+            $html,
+        );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenMailFileNameContainsSlash(): void
+    public function testShowsErrorPageWhenMailFileNameContainsSlash(): void
     {
         $module = $this->bootDebugModule();
 
@@ -123,33 +124,35 @@ final class DownloadMailActionTest extends ActionTestCase
 
         $action->setModule($module);
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::MAIL_FILE_NOT_FOUND->getMessage(),
-        );
-
-        $this->runDebugAction(
+        $html = $this->runDebugAction(
             new DownloadMailAction('download-mail'),
             $module,
             ['file' => 'subdir/sample.eml'],
         );
+
+        $this->assertErrorPage(
+            404,
+            Message::MAIL_FILE_NOT_FOUND->getMessage(),
+            $html,
+        );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenNoRetainedCaptureReferencesTheFile(): void
+    public function testShowsErrorPageWhenNoRetainedCaptureReferencesTheFile(): void
     {
         $module = $this->bootDebugModule();
 
         $this->createFile("{$this->mailDirectory($module)}/unrelated.txt", 'unrelated');
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::MAIL_FILE_NOT_FOUND->getMessage(),
-        );
+        $html = $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'unrelated.txt']);
 
-        $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'unrelated.txt']);
+        $this->assertErrorPage(
+            404,
+            Message::MAIL_FILE_NOT_FOUND->getMessage(),
+            $html,
+        );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenTheRetainedNameIsADirectory(): void
+    public function testShowsErrorPageWhenTheRetainedNameIsADirectory(): void
     {
         $module = $this->bootDebugModule();
 
@@ -161,15 +164,16 @@ final class DownloadMailActionTest extends ActionTestCase
 
         $this->retain($module, 'folder.eml');
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::MAIL_FILE_NOT_FOUND->getMessage(),
-        );
+        $html = $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'folder.eml']);
 
-        $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'folder.eml']);
+        $this->assertErrorPage(
+            404,
+            Message::MAIL_FILE_NOT_FOUND->getMessage(),
+            $html,
+        );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenTheRetainedNameIsASymbolicLink(): void
+    public function testShowsErrorPageWhenTheRetainedNameIsASymbolicLink(): void
     {
         $module = $this->bootDebugModule();
 
@@ -183,15 +187,16 @@ final class DownloadMailActionTest extends ActionTestCase
 
         $this->retain($module, 'fixture.eml');
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::MAIL_FILE_NOT_FOUND->getMessage(),
-        );
+        $html = $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'fixture.eml']);
 
-        $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'fixture.eml']);
+        $this->assertErrorPage(
+            404,
+            Message::MAIL_FILE_NOT_FOUND->getMessage(),
+            $html,
+        );
     }
 
-    public function testThrowNotFoundHttpExceptionWhenTheRetainedNameNamesANestedFile(): void
+    public function testShowsErrorPageWhenTheRetainedNameNamesANestedFile(): void
     {
         $module = $this->bootDebugModule();
 
@@ -204,12 +209,13 @@ final class DownloadMailActionTest extends ActionTestCase
         $this->createFile("{$nested}/sample.eml", 'nested');
         $this->retain($module, 'nested/sample.eml');
 
-        $this->expectException(NotFoundHttpException::class);
-        $this->expectExceptionMessage(
-            Message::MAIL_FILE_NOT_FOUND->getMessage(),
-        );
+        $html = $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'nested/sample.eml']);
 
-        $this->runDebugAction(new DownloadMailAction('download-mail'), $module, ['file' => 'nested/sample.eml']);
+        $this->assertErrorPage(
+            404,
+            Message::MAIL_FILE_NOT_FOUND->getMessage(),
+            $html,
+        );
     }
 
     protected function tearDown(): void

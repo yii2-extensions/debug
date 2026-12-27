@@ -15,6 +15,7 @@ use PHPForge\Debug\Panel\Profile\ProfilingSnapshot;
 use PHPForge\Debug\Panel\Queue\QueueSnapshot;
 use PHPForge\Debug\Panel\Request\RequestSnapshot;
 use PHPForge\Debug\Panel\Router\RouterSnapshot;
+use PHPForge\Debug\Panel\Runtime\RuntimeSnapshot;
 use PHPForge\Debug\Panel\User\UserSnapshot;
 use yii\debug\collectors\{
     AssetCollector,
@@ -29,6 +30,7 @@ use yii\debug\collectors\{
     QueueCollector,
     RequestCollector,
     RouterCollector,
+    RuntimeCollector,
     UserCollector,
 };
 use PHPForge\Debug\Panel\Console\ConsoleSnapshot;
@@ -147,6 +149,15 @@ final class Captured
         return $payload === null
             ? null
             : RouterSnapshot::fromArray($payload, '$.panels.router');
+    }
+
+    public static function runtime(RuntimeCollector $collector): RuntimeSnapshot|null
+    {
+        $payload = $collector->capture();
+
+        return $payload === null
+            ? null
+            : RuntimeSnapshot::fromArray($payload, '$.panels.runtime');
     }
 
     public static function user(UserCollector $collector): UserSnapshot|null

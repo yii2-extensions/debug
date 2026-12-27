@@ -18,6 +18,16 @@ enum ViewMessage: string
     case ASSET_BUNDLE_COUNT = 'Number of asset bundles loaded';
 
     /**
+     * Headline of the page shown for a capture that is no longer retained.
+     */
+    case CAPTURE_NOT_FOUND_HEADLINE = 'Capture not found';
+
+    /**
+     * Reason a capture disappears; the placeholder receives the configured limit.
+     */
+    case CAPTURE_ROTATION = 'History keeps the newest %d captures and removes the older ones; the "historySize" option of the debug module sets the limit.';
+
+    /**
      * Explanation shown above the panel comparison table, stating what the counts do and do not reveal.
      */
     case COMPARISON_COUNTS_SCOPE = 'Counts compare typed JSON leaf paths without rendering captured values. Open '
@@ -67,6 +77,11 @@ enum ViewMessage: string
      * Accessible name of the static-event filter input.
      */
     case EVENT_FILTER_STATIC = 'Filter by static events';
+
+    /**
+     * Link of an error page to the request history.
+     */
+    case HISTORY_OPEN = 'Open History';
 
     /**
      * Tooltip of the sidebar entry leading to the request history.
