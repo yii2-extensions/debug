@@ -30,14 +30,6 @@ use function substr_count;
 #[Group('service')]
 final class ShellContextFactoryTest extends ActionTestCase
 {
-    public function testBareShellNamesNoRuntime(): void
-    {
-        self::assertNull(
-            (new ShellContextFactory($this->bootDebugModule()))->bare('light')->runtime,
-            'A bare page has no header.',
-        );
-    }
-
     public function testBareShellMarksNoChipAsCurrent(): void
     {
         $shell = (new ShellContextFactory($this->bootDebugModule()))->bare('light');
@@ -53,6 +45,13 @@ final class ShellContextFactoryTest extends ActionTestCase
         self::assertFalse(
             $shell->configActive,
             'A bare page does not show the Configuration panel.',
+        );
+    }
+    public function testBareShellNamesNoRuntime(): void
+    {
+        self::assertNull(
+            (new ShellContextFactory($this->bootDebugModule()))->bare('light')->runtime,
+            'A bare page has no header.',
         );
     }
 
