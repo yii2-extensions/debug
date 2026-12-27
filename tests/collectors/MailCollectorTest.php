@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace yii\debug\tests\collectors;
 
 use DateTimeImmutable;
-
 use PHPForge\Debug\Panel\Mail\MailEntry;
 use PHPUnit\Framework\Attributes\Group;
 use Stringable;
