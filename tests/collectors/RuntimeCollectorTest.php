@@ -467,6 +467,16 @@ final class RuntimeCollectorTest extends TestCase
         );
     }
 
+    public function testRunningRuntimeWithoutAComponentIsNotAWorker(): void
+    {
+        $this->mockWebApplication();
+
+        self::assertFalse(
+            RuntimeCollector::running()->isWorker(),
+            'Only a server integration can describe the process as a worker.',
+        );
+    }
+
     public function testRuntimeComponentCreatedFromTheConfigurationIsRead(): void
     {
         $this->mockWebApplication(['components' => ['runtime' => ['class' => ServerRuntime::class]]]);
